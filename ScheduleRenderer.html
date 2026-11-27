@@ -88,8 +88,14 @@
       };
     }
 
-    function isAccommodationText(value) {
-      return /\b(?:hotel|inn)\b/i.test(String(value || ''));
+    function scheduleAccommodationName(value) {
+      return String(value || '').trim()
+        .replace(/^(?:今晚住宿|住宿|入住|check[ -]?in)(?:\s*[:：]\s*|\s+)(?=\S)/i, '');
+    }
+
+    function isFlightEvent(event) {
+      return event?.isJourney || /^(?:landing|take[ -]?off|arrival|departure|起飛|降落|抵達|[A-Z]{2,3}\s*\d{2,5})$/i.test(event?.text || '')
+        || /(?:機場|空港|\bairport)$/i.test(event?.text || '');
     }
 
     function scheduleCard(rows, column, index, totalColumns, traffic = []) {
@@ -114,14 +120,11 @@
         events.push(splitEvent(cell, startTime));
       }
 
-      const lastEventIndex = events.length - 1;
-      const displayEvents = events
-        .map((event, eventIndex) => ({
-          ...event,
-          isAccommodation: eventIndex === lastEventIndex && isAccommodationText(event.text),
-        }))
-        .filter((event) => !(index === totalColumns && event.isAccommodation));
-      const isFlightDay = displayEvents.some((event) => /IT714|IT715|TPE|OKJ|機場|起飛|降落/.test(event.text));
+      // The last entry in each day column is the lodging entry, unless it is a flight.
+      const lastEvent = events.at(-1);
+      const accommodation = isFlightEvent(lastEvent) ? null : lastEvent;
+      const displayEvents = events.map((event) => ({ ...event, isAccommodation: event === accommodation }));
+      const isFlightDay = displayEvents.some((event) => isFlightEvent(event) || /IT714|IT715|TPE|OKJ|機場|起飛|降落/.test(event.text));
       const title = index === 1 ? '抵達日本' : index === 8 ? '回程' : (place || '彈性安排');
       const label = place || (index === 1 ? '旅程起點' : index === totalColumns ? '踏上歸途' : '自由探索');
       const tag = isFlightDay ? '航班日' : displayEvents.length ? '行程' : '待補';
@@ -130,7 +133,7 @@
         ? `<div class="events">${displayEvents.map((event) => `
             ${trafficNoteMarkup(event.note, traffic)}
             <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}">
-              ${event.isAccommodation ? '' : `<div class="event-time">${escapeHtml(event.time)}</div>`}
+              <div class="event-time">${escapeHtml(event.time)}</div>
               <div class="event-text">${event.isJourney ? '<span class="journey-icon" aria-hidden="true">✈</span>' : ''}${linkMarkup({ text: event.text, url: event.url })}</div>
             </div>`).join('')}</div>`
         : '<div class="empty-day">這一天還留著空白，給旅途一點隨興的空間。</div>';
@@ -148,90 +151,6 @@
       </details>`;
     }
 
-    function enableScheduleAnimation() {
-      document.querySelectorAll('.day-card').forEach((card) => {
-        const summary = card.querySelector('summary');
-        let animation = null;
-        let expanded = card.open;
-        card.addEventListener('schedule-open', () => {
-          if (animation) {
-            animation.onfinish = null;
-            animation.cancel();
-            animation = null;
-          }
-          expanded = true;
-          card.open = true;
-        });
-        summary.addEventListener('click', (event) => {
-          if (event.target.closest('a, button')) return;
-          event.preventDefault();
-          const startHeight = card.getBoundingClientRect().height;
-          expanded = !expanded;
-          if (animation) {
-            animation.onfinish = null;
-            animation.cancel();
-            animation = null;
-          }
-          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !card.animate) {
-            card.open = expanded;
-            return;
-          }
-          // Measure natural dimensions, including borders, without leaving a fixed height.
-          card.open = expanded;
-          const endHeight = card.getBoundingClientRect().height;
-          card.open = true;
-          animation = card.animate(
-            [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-            { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
-          );
-          animation.onfinish = () => {
-            card.open = expanded;
-            animation = null;
-          };
-        });
-      });
-    }
-
-    function initializeScheduleNavigation() {
-      const cards = Array.from(document.querySelectorAll('.day-card'));
-      const todayCard = cards.find((card) => card.dataset.today === 'true');
-      const target = todayCard || cards[0];
-      const picker = document.getElementById('day-picker');
-      const navigation = document.getElementById('day-navigation');
-      if (!picker || !navigation || !target) return;
-
-      // Keep every day in the document so maps and desktop accordions retain their state.
-      const selectDay = (card, scroll) => {
-        card.dispatchEvent(new Event('schedule-open'));
-        picker.querySelectorAll('button').forEach((button) => {
-          button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === card.id));
-        });
-        if (scroll) {
-          card.querySelector('summary').focus({ preventScroll: true });
-          card.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
-        }
-      };
-      picker.replaceChildren();
-      cards.forEach((card, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.setAttribute('aria-controls', card.id);
-        button.setAttribute('aria-pressed', String(card === target));
-        const date = card.querySelector('.day-date').cloneNode(true);
-        const label = document.createElement('span');
-        label.className = 'picker-day-label';
-        label.textContent = card === todayCard ? '今天' : `第 ${index + 1} 天`;
-        button.append(label, date);
-        button.addEventListener('click', () => selectDay(card, true));
-        picker.append(button);
-      });
-      navigation.hidden = false;
-      document.getElementById('day-navigation-hint').textContent = todayCard ? '今天的行程已展開' : '左右滑動查看日期';
-      if (todayCard || window.matchMedia('(max-width: 760px)').matches) selectDay(target, false);
-      const selected = picker.querySelector('[aria-pressed="true"]');
-      picker.scrollLeft = selected.offsetLeft - picker.offsetLeft;
-    }
-
     function renderSchedule(rows, traffic = []) {
       const columns = 8;
       const firstDate = parseDate(cellText(rows[0]?.[1]));
@@ -241,8 +160,6 @@
         { length: columns },
         (_, index) => scheduleCard(rows, index + 1, index + 1, columns, traffic)
       ).join('');
-      enableScheduleAnimation();
-      initializeScheduleNavigation();
       initializeTrafficImages();
 
       const sidePlace = cellText(rows[1]?.[10]);

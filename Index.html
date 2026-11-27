@@ -8,104 +8,103 @@
   <title><?= tripSettings.title ?></title>
   <?!= include_('Styles'); ?>
   <?!= include_('SpotGalleryStyles'); ?>
+  <?!= include_('DeckStyles'); ?>
 </head>
-<body>
+<body class="deck-page">
   <a class="skip-link" href="#schedule" target="_self">跳至每日行程</a>
-  <div class="masthead shell">
-    <a class="brand" href="#" target="_self" aria-label="呱旅手帖，回到頁首"><span class="brand-symbol" aria-hidden="true">❄</span> 呱旅手帖 <span class="brand-en">THE WINTER JOURNAL</span></a>
-    <span class="masthead-note">日本・中部地方 <span aria-hidden="true">／</span> 冬日紀行</span>
-  </div>
-  <header class="hero">
-    <div class="shell hero-content">
-      <div class="hero-copy">
-      <div class="eyebrow"><span></span> NAGOYA, WRAPPED IN SNOW</div>
-      <p class="hero-kicker">名古屋，雪落之時。</p>
-      <h1><?= tripSettings.title ?></h1>
-      <? if (tripSettings.subtitle) { ?>
-      <p class="hero-subtitle"><?= tripSettings.subtitle ?></p>
-      <? } ?>
-      <p class="hero-description">把腳步放慢，走進一座城的冬天。<br>從覆雪的城郭，到巷弄裡一碗暖湯，收藏這趟旅途的日常。</p>
-      <a class="journey-link" href="#schedule" target="_self">翻開旅程 <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="hero-art">
-        <?!= include_('WinterArt'); ?>
-        <div class="art-caption"><span>名古屋城・雪景想像</span><span>ILLUSTRATED WINTER</span></div>
-      </div>
+  <header class="deck-header">
+    <div class="deck-shell">
+      <a class="brand" href="#schedule" target="_self" aria-label="呱旅手帖，回到每日行程"><span class="brand-symbol" aria-hidden="true">❄</span>呱旅手帖</a>
+      <button type="button" data-open-dialog="trip-info" class="deck-text-button" aria-haspopup="dialog">旅程資訊</button>
     </div>
-    <details class="shell trip-info" id="trip-info" open>
-      <summary>住宿、航班與旅程日期 <span aria-hidden="true">＋</span></summary>
-      <div class="trip-overview" aria-label="旅程資訊">
-      <div class="overview-item"><span class="overview-label">旅程日期 / DATES</span><span class="meta-chip" id="trip-dates" aria-live="polite">讀取行程日期中…</span></div>
-      <div class="overview-item"><span class="overview-label">落腳之處 / STAY</span><span class="meta-chip" id="trip-hotels" aria-live="polite">住宿：讀取中…</span></div>
-        <? if (tripSettings.flights) { ?>
-      <div class="overview-item"><span class="overview-label">往返航班 / FLIGHTS</span><span class="meta-chip"><?= tripSettings.flights ?></span></div>
-        <? } ?>
-    </div>
-    </details>
   </header>
-
-  <div class="nav-wrap">
-    <nav class="nav shell" aria-label="頁面導覽">
-      <span class="nav-caption">旅途索引 <span aria-hidden="true">／</span></span>
-      <a href="#schedule" target="_self"><span>01</span> 每日行程</a>
-      <a href="#spots" target="_self"><span>02</span> 景點收藏</a>
-      <a href="#food" target="_self"><span>03</span> 暖心食記</a>
-      <span class="nav-end" aria-hidden="true">冬の旅</span>
-    </nav>
-  </div>
-
-  <main class="shell">
-    <section id="schedule" class="section">
-      <div class="section-heading">
-        <div><span class="section-kicker">01 / THE ITINERARY</span><h2>每日行程<span class="heading-dot">。</span></h2></div>
-        <p>一天一頁，慢慢走。<br>點開日期，查看今天的風景與下一站。</p>
-      </div>
-      <div class="day-navigation" id="day-navigation" hidden>
-        <div class="day-navigation-heading"><span>選擇日期</span><span id="day-navigation-hint" role="status"></span></div>
-        <div class="day-picker" id="day-picker" role="group" aria-label="快速前往每日行程"></div>
-      </div>
-      <div id="schedule-grid" class="schedule-grid">
-        <div class="loading">正在讀取行程...</div>
-      </div>
+  <main id="deck-main">
+    <div class="deck-shell deck-layout">
+      <div class="deck-trip"><h1><?= tripSettings.title ?></h1><p id="deck-dates" aria-live="polite"></p></div>
+      <div id="deck-stage" class="deck-stage"></div>
+      <div id="deck-index" class="deck-index"></div>
       <div id="schedule-notes"></div>
-    </section>
-
-    <section id="spots" class="section">
-      <div class="section-heading">
-        <div><span class="section-kicker">02 / PLACES TO REMEMBER</span><h2>景點收藏<span class="heading-dot">。</span></h2></div>
-        <p>那些想親眼看見的風景。<br>將地圖與旅遊筆記，收在同一個地方。</p>
-      </div>
-      <div id="spot-groups" class="spot-groups">
-        <div class="loading">正在讀取景點...</div>
-      </div>
-    </section>
-
-    <section id="food" class="section">
-      <div class="section-heading">
-        <div><span class="section-kicker">03 / A TASTE OF WINTER</span><h2>暖心食記<span class="heading-dot">。</span></h2></div>
-        <p>在寒冷的日子裡，好好吃一頓。<br>記下期待的滋味，也為偶遇留一點空白。</p>
-      </div>
-      <div id="food-content">
-        <div class="food-empty"><div class="food-mark">—</div><p>正在讀取餐飲資料...</p></div>
-      </div>
-    </section>
+    </div>
   </main>
-
-  <footer>
-    <div class="shell footer-content"><div class="footer-brand">呱旅手帖 <span>NAGOYA · WINTER JOURNAL</span></div><div>出國變胖，人之常情<br><span class="footer-update">最後更新：<span id="updated-at">讀取中…</span></span></div><a href="#" target="_self">回到頁首 ↑</a></div>
+  <footer class="deck-footer">
+    <div class="deck-shell"><span>最後更新：<span id="updated-at">讀取中…</span></span><a href="#schedule" target="_self">回到行程</a></div>
   </footer>
-
-  <nav class="mobile-nav" aria-label="手機快捷導覽">
-    <a href="#schedule" target="_self" data-section="schedule" aria-current="location"><span aria-hidden="true">▤</span>行程</a>
-    <a href="#spots" target="_self" data-section="spots"><span aria-hidden="true">⌖</span>景點</a>
-    <a href="#food" target="_self" data-section="food"><span aria-hidden="true">♨</span>餐飲</a>
+  <nav class="deck-nav" aria-label="旅程導覽">
+    <div class="deck-shell">
+      <a data-deck-tab href="#schedule" target="_self" aria-controls="schedule index-schedule" aria-current="location"><span aria-hidden="true">▤</span>行程</a>
+      <a data-deck-tab href="#spots" target="_self" aria-controls="spots index-spots"><span aria-hidden="true">⌖</span>景點</a>
+      <a data-deck-tab href="#food" target="_self" aria-controls="food index-food"><span aria-hidden="true">♨</span>餐飲</a>
+    </div>
   </nav>
-
+  <template id="deck-template">
+    <section class="deck-stage-panel" tabindex="-1">
+      <div class="deck-meta">
+        <h2></h2>
+        <span class="deck-count" role="status" hidden>
+          <span class="deck-count-icon" aria-hidden="true"></span>
+          <strong class="deck-count-current"></strong>
+          <span class="deck-count-total"></span>
+        </span>
+      </div>
+      <p class="deck-status loading" role="status">正在讀取資料…</p>
+      <div class="deck-arena" hidden>
+        <button type="button" class="deck-arrow" data-step="-1" aria-label="上一張"></button>
+        <div class="deck-stack">
+          <button type="button" class="deck-card" aria-haspopup="dialog">
+            <span class="deck-card-top"><strong></strong><span></span></span>
+            <span class="deck-art" aria-hidden="true"><span class="deck-art-mark"></span></span>
+            <span class="deck-card-title"></span>
+            <span class="deck-card-place"></span>
+            <span class="deck-card-bottom"><span></span><strong>翻卡 <span aria-hidden="true">↻</span></strong></span>
+          </button>
+        </div>
+        <button type="button" class="deck-arrow deck-next" data-step="1" aria-label="下一張"></button>
+      </div>
+    </section>
+    <section class="deck-index-panel" hidden>
+      <div class="deck-index-head"><h2></h2><button type="button" class="deck-text-button deck-all">查看全部</button></div>
+      <div class="deck-picker" role="group"></div>
+    </section>
+  </template>
+  <div hidden><?!= include_('WinterArt'); ?></div>
+  <dialog id="day-dialog" class="deck-dialog" aria-labelledby="day-dialog-title">
+    <div class="deck-dialog-surface">
+      <div class="deck-dialog-head"><div><p class="deck-dialog-date"></p><h2 id="day-dialog-title">每日行程</h2></div><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+      <div class="deck-dialog-body">
+        <div class="deck-stay deck-dialog-stay" hidden><small>今晚住宿</small><strong></strong></div>
+        <div id="schedule-grid" class="schedule-grid"></div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="spot-dialog" class="deck-dialog" aria-labelledby="spot-dialog-title">
+    <div class="deck-dialog-surface">
+      <div class="deck-dialog-head"><h2 id="spot-dialog-title">景點收藏</h2><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+      <div id="spot-groups" class="spot-groups deck-dialog-body"></div>
+    </div>
+  </dialog>
+  <dialog id="food-dialog" class="deck-dialog" aria-labelledby="food-dialog-title">
+    <div class="deck-dialog-surface">
+      <div class="deck-dialog-head"><h2 id="food-dialog-title">餐飲收藏</h2><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+      <div id="food-content" class="deck-dialog-body"></div>
+    </div>
+  </dialog>
+  <dialog id="trip-info" class="deck-dialog" aria-labelledby="trip-info-title">
+    <div class="deck-dialog-head"><h2 id="trip-info-title">旅程資訊</h2><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+    <div class="deck-dialog-body deck-stats">
+      <section><h3><?= tripSettings.title ?></h3><? if (tripSettings.subtitle) { ?><p><?= tripSettings.subtitle ?></p><? } ?></section>
+      <section><h3>旅程日期</h3><p id="trip-dates" aria-live="polite">讀取行程日期中…</p></section>
+      <? if (tripSettings.flights) { ?><section><h3>往返航班</h3><p><?= tripSettings.flights ?></p></section><? } ?>
+      <section><h3>住宿</h3><div id="trip-hotels" class="deck-hotels" aria-live="polite">讀取住宿中…</div></section>
+    </div>
+  </dialog>
   <?!= include_('TripRenderer'); ?>
   <?!= include_('ScheduleRenderer'); ?>
+  <?!= include_('TripNavigation'); ?>
   <?!= include_('SpotGallery'); ?>
   <?!= include_('SpotRenderer'); ?>
   <?!= include_('Maps'); ?>
+  <?!= include_('DayArt'); ?>
+  <?!= include_('Deck'); ?>
   <?!= include_('App'); ?>
 </body>
 </html>

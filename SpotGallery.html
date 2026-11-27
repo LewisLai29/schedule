@@ -1,43 +1,5 @@
   <script>
     let activeSpotImageDialog = null;
-    let spotImageHistory = null;
-
-    function getSpotImageHistory() {
-      if (spotImageHistory) return spotImageHistory;
-      const appsHistory = window.google?.script?.history;
-      let ownsEntry = false;
-      let token = null;
-      const onChange = (event) => {
-        if (ownsEntry && event.state?.spotImagePopup === token) return;
-        ownsEntry = false;
-        closeSpotImageDialog();
-      };
-      if (appsHistory) appsHistory.setChangeHandler(onChange);
-      else window.addEventListener('popstate', onChange);
-      spotImageHistory = {
-        push() {
-          token = `spot-image-${Date.now()}-${Math.random()}`;
-          const state = { spotImagePopup: token };
-          if (appsHistory) appsHistory.push(state, null, null);
-          else window.history.pushState({ ...window.history.state, ...state }, '');
-          ownsEntry = true;
-        },
-        release() {
-          if (!ownsEntry) return;
-          ownsEntry = false;
-          // Replace the popup entry when it is closed from inside the page.
-          // This avoids leaving a stale entry that can intercept the next tap.
-          if (appsHistory) appsHistory.replace({}, null, null);
-          else {
-            const state = { ...(window.history.state || {}) };
-            delete state.spotImagePopup;
-            window.history.replaceState(state, '', window.location.href);
-          }
-        },
-      };
-      return spotImageHistory;
-    }
-
     function closeSpotImageDialog() {
       if (activeSpotImageDialog) activeSpotImageDialog();
     }
@@ -75,6 +37,8 @@
             if (!button.isConnected) return;
             if (!/^data:image\/(png|jpeg|gif|webp|bmp|avif);base64,[A-Za-z0-9+/=]+$/.test(result?.dataUrl || '')) return fail();
             recovered = true;
+            // A hidden lazy image cannot finish recovery inside a closed detail panel.
+            image.loading = 'eager';
             image.src = result.dataUrl;
           }).withFailureHandler(fail).getTripImage(sheet, row, Number(image.dataset.imageColumn) || (sheet.trim().toLowerCase() === 'traffic' ? 2 : 1));
         } catch (error) { fail(error); }
@@ -155,8 +119,14 @@
     }
 
     function openSpotImageDialog(slides, initialIndex) {
-      closeSpotImageDialog();
-      const popupHistory = getSpotImageHistory();
+      tripNavigation.openImage((dismiss) => {
+        const slide = slides[initialIndex];
+        if (!slide?.getClientRects().length) return null;
+        return mountSpotImageDialog(slides, initialIndex, dismiss);
+      });
+    }
+
+    function mountSpotImageDialog(slides, initialIndex, dismiss) {
       const dialog = document.createElement('dialog');
       dialog.id = 'spot-image-dialog';
       dialog.className = 'spot-image-dialog';
@@ -209,6 +179,11 @@
         if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) dialog.close();
       });
       dialog.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeDialog();
+          return;
+        }
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault();
           navigate(event.key === 'ArrowLeft' ? -1 : 1);
@@ -223,7 +198,7 @@
         if (activeSpotImageDialog === closeDialog) activeSpotImageDialog = null;
         document.body.style.overflow = previousOverflow;
         dialog.remove();
-        popupHistory.release();
+        dismiss();
         if (slides[initialIndex].isConnected) slides[initialIndex].focus({ preventScroll: true });
       };
       const closeDialog = () => {
@@ -236,7 +211,7 @@
       update();
       dialog.showModal();
       document.body.style.overflow = 'hidden';
-      popupHistory.push();
+      return closeDialog;
     }
 
     function enableSpotImageZoom(stage, image, showControls, navigate) {

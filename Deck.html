@@ -1,0 +1,538 @@
+<script>
+  const tripDecks = new Map();
+  const deckStage = document.getElementById('deck-stage');
+  const deckIndex = document.getElementById('deck-index');
+  const deckMain = document.getElementById('deck-main');
+  const deckMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let tripHotels = null;
+  let activeTripDeck = 'schedule';
+  let deckTransition = [];
+  const tripCardFlips = new WeakMap();
+  const dayIllustrationSubjects = [
+    [/樂高樂園|レゴランド|LEGOLAND/i, ['day-02-legoland']],
+    [/馬籠宿|妻籠宿|Magome|Tsumago/i, ['day-03-kiso']],
+    [/鷲岳|Washigatake/i, ['day-04-ski', 'day-05-ski']],
+    [/新穗高|新穂高|Shinhotaka/i, ['day-06-ropeway']],
+    [/合掌村|合掌聚落|白川鄉|白川郷|Shirakawa/i, ['day-07-shirakawa']]
+  ];
+
+  function openTripDialog(dialog, resetScroll = true) {
+    if (dialog.open) return;
+    const scroller = dialog.classList.contains('deck-flip-dialog') ? dialog.querySelector('.deck-dialog-body') : dialog;
+    dialog.showModal();
+    if (resetScroll) scroller.scrollTop = 0;
+  }
+
+  function snapshotTripCard(card, className) {
+    const ghost = card.cloneNode(true);
+    ghost.classList.remove('deck-card-face-hidden');
+    ghost.classList.add(className);
+    ghost.inert = true;
+    ghost.setAttribute('aria-hidden', 'true');
+    return ghost;
+  }
+
+  function clearTripFlipMotion(state) {
+    state.animations.forEach((animation) => animation.cancel());
+    state.animations = [];
+    state.ghost?.remove();
+    state.ghost = null;
+  }
+
+  function playTripCardFlip(dialog, state, frontBox, closing) {
+    const surface = dialog.querySelector('.deck-dialog-surface');
+    const backBox = surface.getBoundingClientRect();
+    const ghost = snapshotTripCard(state.card, 'deck-flip-ghost');
+    Object.assign(ghost.style, {
+      left: `${frontBox.left}px`, top: `${frontBox.top}px`,
+      width: `${frontBox.width}px`, height: `${frontBox.height}px`
+    });
+    dialog.append(ghost);
+    state.ghost = ghost;
+
+    // Both faces meet edge-on at the same center and height.
+    const x = backBox.left + backBox.width / 2 - frontBox.left - frontBox.width / 2;
+    const y = backBox.top + backBox.height / 2 - frontBox.top - frontBox.height / 2;
+    const heightScale = frontBox.height / backBox.height;
+    const frontFace = (turn, opacity) => ({
+      transform: `translate(${x * turn}px, ${y * turn}px) perspective(950px) rotateY(${89 * turn}deg)`,
+      opacity
+    });
+    const backFace = (turn, opacity) => ({
+      transform: `perspective(950px) rotateY(${89 * (turn - 1)}deg) scaleY(${heightScale + (1 - heightScale) * turn})`,
+      opacity
+    });
+    const frontFrames = [frontFace(0, 1), { ...frontFace(.86, 1), offset: .86 }, frontFace(1, 0)];
+    const backFrames = [backFace(0, 0), { ...backFace(.12, 1), offset: .12 }, backFace(1, 1)];
+    const firstHalf = { duration: 155, easing: 'cubic-bezier(.52,.06,.82,.51)', fill: 'both' };
+    const secondHalf = { delay: 150, duration: 205, easing: 'cubic-bezier(.18,.53,.26,1)', fill: 'both' };
+    const animations = closing
+      ? [surface.animate(backFrames, { ...firstHalf, direction: 'reverse' }), ghost.animate(frontFrames, { ...secondHalf, direction: 'reverse' })]
+      : [ghost.animate(frontFrames, firstHalf), surface.animate(backFrames, secondHalf)];
+    state.animations = animations;
+
+    Promise.all(animations.map((animation) => animation.finished)).then(() => {
+      if (state.animations !== animations) return;
+      clearTripFlipMotion(state);
+      if (closing) finishTripCardFlip(dialog, state);
+    }).catch(() => {});
+  }
+
+  function openTripCardBack(dialog, card, resetScroll) {
+    if (dialog.open) return;
+    const frontBox = card.getBoundingClientRect();
+    const state = { card, animations: [], ghost: null };
+    tripCardFlips.set(dialog, state);
+    openTripDialog(dialog, resetScroll);
+    card.classList.add('deck-card-face-hidden');
+    if (!deckMotionPreference.matches && card.animate && frontBox.width) {
+      playTripCardFlip(dialog, state, frontBox, false);
+    }
+  }
+
+  function finishTripCardFlip(dialog, state) {
+    tripCardFlips.delete(dialog);
+    dialog.classList.remove('deck-flip-closing');
+    state.card.classList.remove('deck-card-face-hidden');
+    dialog.close();
+    state.card.focus({ preventScroll: true });
+  }
+
+  function closeTripDialog(dialog) {
+    const state = tripCardFlips.get(dialog);
+    if (!state) {
+      dialog.close();
+      return;
+    }
+    if (dialog.classList.contains('deck-flip-closing')) return;
+    clearTripFlipMotion(state);
+    const frontBox = state.card.getBoundingClientRect();
+    if (deckMotionPreference.matches || !state.card.animate || !frontBox.width) {
+      finishTripCardFlip(dialog, state);
+      return;
+    }
+    dialog.classList.add('deck-flip-closing');
+    playTripCardFlip(dialog, state, frontBox, true);
+  }
+
+  function showTripDeckDetail(deck, all = false, flipFrom = null) {
+    const item = deck.items[deck.selected];
+    if (!item && !all) return;
+    deck.nodes.forEach((node) => {
+      node.classList.toggle('deck-detail-offstage', !all && node !== item.node);
+    });
+    if (deck.key === 'schedule') {
+      deck.dialog.classList.toggle('deck-single-day', !all);
+      deck.items.forEach(({ node }) => { node.open = all || node === item?.node; });
+      deck.dialog.querySelector('.deck-dialog-date').textContent = all ? '' : item.date;
+      deck.detailStay.hidden = all;
+      if (!all) renderTripDeckLodging(deck);
+    }
+    deck.dialog.classList.toggle('deck-flip-dialog', !all);
+    deck.dialog.querySelector('[data-close-dialog]').setAttribute('aria-label', all ? '關閉' : '翻回卡面');
+    deck.dialog.querySelector('h2').textContent = all ? deck.title : item.title;
+    if (all) openTripDialog(deck.dialog);
+    else {
+      const restore = deck.lastDetail === item.node;
+      if (flipFrom) openTripCardBack(deck.dialog, flipFrom, !restore);
+      else openTripDialog(deck.dialog, !restore);
+      deck.lastDetail = item.node;
+    }
+    if (all) deck.lastDetail = null;
+  }
+
+  function renderTripDeckCard(deck) {
+    const item = deck.items[deck.selected];
+    if (!item) return;
+    const { card, panel } = deck;
+    card.querySelector('.deck-card-top strong').textContent = item.label;
+    card.querySelector('.deck-card-top span').textContent = item.date;
+    card.querySelector('.deck-card-title').textContent = item.title;
+    card.querySelector('.deck-card-place').textContent = item.place;
+    card.querySelector('.deck-card-bottom > span').textContent = item.caption;
+    const art = card.querySelector('.deck-art');
+    const illustration = tripDayIllustrations[item.illustration];
+    art.dataset.art = illustration ? 'illustration' : item.art;
+    if (illustration) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = illustration;
+      art.replaceChildren(image);
+    } else {
+      art.innerHTML = item.art === 'winter'
+        ? '<svg viewBox="0 0 680 520"><use href="#deck-winter-art"></use></svg>'
+        : '<span class="deck-art-mark"></span>';
+    }
+    const count = panel.querySelector('.deck-count');
+    count.querySelector('.deck-count-current').textContent = deck.selected + 1;
+    count.querySelector('.deck-count-total').textContent = `/ ${deck.items.length}`;
+    count.setAttribute('aria-label', `第 ${deck.selected + 1} 張，共 ${deck.items.length} 張`);
+    deck.arrows[0].disabled = deck.selected === 0;
+    deck.arrows[1].disabled = deck.selected === deck.items.length - 1;
+    Array.from(deck.picker.children).forEach((button, index) => {
+      button.setAttribute('aria-pressed', String(index === deck.selected));
+    });
+    if (deck.key === 'schedule') renderTripDeckLodging(deck);
+  }
+
+  function renderTripDeckLodging(deck) {
+    const item = deck.items[deck.selected];
+    if (!item) return;
+    const hotel = item.hotel;
+    const text = hotel || (tripHotels ? '當日住宿未確認' : '正在確認…');
+    deck.stay.querySelector('strong').textContent = text;
+    deck.detailStay.querySelector('strong').textContent = text;
+    deck.stay.querySelector('button').hidden = Boolean(hotel) || !tripHotels?.length;
+  }
+
+  function refreshTripDeckLodging(hotels) {
+    tripHotels = hotels;
+    renderTripDeckLodging(tripDecks.get('schedule'));
+  }
+
+  function clearTripCardShuffle(deck) {
+    if (!deck.cardShuffle) return;
+    deck.cardShuffle.animations.forEach((animation) => animation.cancel());
+    deck.cardShuffle.outgoing.remove();
+    deck.cardShuffle = null;
+  }
+
+  function playTripCardShuffle(deck, outgoing, direction) {
+    const card = deck.card;
+    const reach = Math.min(card.offsetWidth * .25, 82) * direction;
+    const rearScale = Math.min(.955, (card.offsetHeight - 5) / outgoing.offsetHeight);
+    const rearOffset = (card.offsetHeight - outgoing.offsetHeight) / 2 + 2;
+    const pose = (offset, { x = 0, y = 0, roll = 0, tilt = 0, scale = 1, layer }) => ({
+      offset,
+      transform: `translate(${reach * x}px, ${y}px) perspective(850px) rotate(${roll * direction}deg) rotateY(${tilt * direction}deg) scale(${scale})`,
+      zIndex: layer
+    });
+
+    // Change stacking order while the cards are spread, then tuck the old face beneath the new one.
+    const exit = [
+      pose(0, { layer: 2 }),
+      pose(.27, { x: -.65, y: -8, roll: -6, tilt: -18, scale: .99, layer: 2 }),
+      pose(.47, { x: -1, y: 3, roll: -9, tilt: -39, scale: .975, layer: 2 }),
+      pose(.51, { x: -1, y: 3, roll: -9, tilt: -39, scale: .975, layer: 0 }),
+      pose(.75, { x: -.45, y: 12, roll: -5, tilt: -13, scale: rearScale, layer: 0 }),
+      pose(1, { y: rearOffset, scale: rearScale, layer: 0 })
+    ];
+    const enter = [
+      pose(0, { x: .04, y: 3, scale: .955, layer: 1 }),
+      pose(.27, { x: .38, y: 8, roll: 4, tilt: 11, scale: .965, layer: 1 }),
+      pose(.49, { x: .62, y: -4, roll: 6, tilt: 19, scale: .985, layer: 1 }),
+      pose(.75, { x: .17, y: -6, roll: 2, tilt: 5, layer: 1 }),
+      pose(1, { layer: 1 })
+    ];
+    const timing = { duration: 430, easing: 'cubic-bezier(.3,.11,.36,1)', fill: 'both' };
+    const shuffle = { outgoing, animations: [outgoing.animate(exit, timing), card.animate(enter, timing)] };
+    deck.cardShuffle = shuffle;
+    Promise.all(shuffle.animations.map((animation) => animation.finished)).then(() => {
+      if (deck.cardShuffle === shuffle) clearTripCardShuffle(deck);
+    }).catch(() => {});
+  }
+
+  function selectTripDeckCard(deck, index, animate = true) {
+    if (index < 0 || index >= deck.items.length || index === deck.selected) return;
+    clearTripCardShuffle(deck);
+    const direction = Math.sign(index - deck.selected);
+    let outgoing = null;
+    if (animate && !deckMotionPreference.matches && deck.card.animate && deck.card.offsetWidth) {
+      outgoing = snapshotTripCard(deck.card, 'deck-shuffle-ghost');
+      outgoing.style.height = `${deck.card.offsetHeight}px`;
+      deck.card.parentElement.append(outgoing);
+    }
+    deck.selected = index;
+    renderTripDeckCard(deck);
+
+    const box = deck.picker.getBoundingClientRect();
+    const target = deck.picker.children[index].getBoundingClientRect();
+    if (target.left < box.left || target.right > box.right) {
+      deck.picker.scrollLeft += target.left - box.left - (box.width - target.width) / 2;
+    }
+    if (target.top < box.top || target.bottom > box.bottom) {
+      deck.picker.scrollTop += target.top - box.top - (box.height - target.height) / 2;
+    }
+    if (outgoing) playTripCardShuffle(deck, outgoing, direction);
+  }
+
+  function attachTripCardGestures(deck) {
+    let start = null;
+    let swipeTime = -Infinity;
+    const surface = deck.card.parentElement;
+    surface.addEventListener('pointerdown', (event) => {
+      if (event.isPrimary && event.pointerType !== 'mouse') start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    });
+    surface.addEventListener('pointercancel', () => { start = null; });
+    surface.addEventListener('pointerup', (event) => {
+      if (start?.id !== event.pointerId) return;
+      const x = event.clientX - start.x;
+      const y = event.clientY - start.y;
+      start = null;
+      if (Math.abs(x) <= 32 || Math.abs(x) <= Math.abs(y) * 1.35) return;
+      swipeTime = performance.now();
+      selectTripDeckCard(deck, deck.selected + (x < 0 ? 1 : -1));
+    });
+    deck.card.addEventListener('click', (event) => {
+      if (event.detail !== 0 && performance.now() - swipeTime < 350) return;
+      clearTripCardShuffle(deck);
+      showTripDeckDetail(deck, false, deck.card);
+    });
+    deck.card.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      selectTripDeckCard(deck, deck.selected + (event.key === 'ArrowLeft' ? -1 : 1));
+    });
+  }
+
+  function createTripDeck(key, title, indexTitle, source, dialog) {
+    const [panel, index] = document.getElementById('deck-template').content.cloneNode(true).children;
+    const card = panel.querySelector('.deck-card');
+    const picker = index.querySelector('.deck-picker');
+    const arrows = Array.from(panel.querySelectorAll('[data-step]'));
+    const deck = { key, title, source, dialog, panel, index, card, picker, arrows, items: [], nodes: [], selected: 0 };
+    panel.id = key;
+    index.id = `index-${key}`;
+    panel.querySelector('h2').textContent = title;
+    index.querySelector('h2').textContent = indexTitle;
+    picker.setAttribute('aria-label', indexTitle);
+    card.setAttribute('aria-controls', dialog.id);
+    panel.classList.toggle('deck-offstage', key !== activeTripDeck);
+    panel.inert = key !== activeTripDeck;
+    index.classList.toggle('deck-offstage', key !== activeTripDeck);
+    index.inert = key !== activeTripDeck;
+    index.querySelector('.deck-all').addEventListener('click', () => showTripDeckDetail(deck, true));
+    arrows.forEach((arrow, i) => arrow.addEventListener('click', () => {
+      selectTripDeckCard(deck, deck.selected + Number(arrow.dataset.step));
+      if (arrow.disabled) arrows[1 - i].focus({ preventScroll: true });
+    }));
+    if (key === 'schedule') {
+      picker.classList.add('deck-date-picker');
+      const stay = document.createElement('div');
+      stay.className = 'deck-stay';
+      stay.innerHTML = '<small>今晚住宿</small><strong aria-live="polite">正在確認…</strong><button type="button" class="deck-text-button deck-stay-lookup" aria-haspopup="dialog" hidden>查看旅程住宿</button>';
+      stay.querySelector('button').addEventListener('click', () => {
+        const info = document.getElementById('trip-info');
+        openTripDialog(info);
+        const lodging = document.getElementById('trip-hotels').parentElement;
+        const head = info.querySelector('.deck-dialog-head');
+        info.scrollTop += Math.max(0, lodging.getBoundingClientRect().top - head.getBoundingClientRect().bottom);
+      });
+      index.insertBefore(stay, picker);
+      deck.stay = stay;
+      deck.detailStay = dialog.querySelector('.deck-dialog-stay');
+    }
+    attachTripCardGestures(deck);
+    deckStage.append(panel);
+    deckIndex.append(index);
+    tripDecks.set(key, deck);
+  }
+
+  function scheduleIllustration(node, isReturnFlight, appearances) {
+    if (isReturnFlight) return 'day-08-airport';
+    const itinerary = Array.from(node.querySelectorAll('.event:not(.accommodation-event) .event-text'),
+      (event) => event.textContent).join(' ');
+    const subject = dayIllustrationSubjects.find(([pattern]) => pattern.test(itinerary));
+    if (!subject) return '';
+    const [, variants] = subject;
+    const used = appearances.get(subject) || 0;
+    appearances.set(subject, used + 1);
+    return variants[used % variants.length];
+  }
+
+  function refreshTripDeck(key) {
+    const deck = tripDecks.get(key);
+    const text = (node, selector) => node.querySelector(selector)?.textContent.trim() || '';
+    if (key === 'schedule') {
+      deck.nodes = Array.from(deck.source.querySelectorAll('.day-card'));
+      const appearances = new Map();
+      deck.items = deck.nodes.map((node, index) => {
+        const date = node.querySelector('.day-date');
+        const weekday = text(node, '.day-weekday');
+        const monthDay = (date.firstChild?.textContent || '').trim();
+        const place = text(node, '.day-place');
+        const flight = text(node, '.day-title .tag') === '航班日';
+        const hotel = scheduleAccommodationName(text(node, '.accommodation-event .event-text'));
+        return {
+          node, title: text(node, '.day-title h3'), place, date: [monthDay, weekday].filter(Boolean).join(' '),
+          label: text(node, '.day-number'), picker: monthDay || `第 ${index + 1} 天`, pickerNote: node.dataset.today ? '今天' : place,
+          caption: `${node.querySelectorAll('.event:not(.accommodation-event)').length} 站行程`,
+          hotel,
+          art: index === 0 ? 'winter' : flight ? 'flight' : 'scenery',
+          illustration: index > 0
+            ? scheduleIllustration(node, flight && index === deck.nodes.length - 1, appearances)
+            : ''
+        };
+      });
+      deck.selected = Math.max(0, deck.items.findIndex(({ node }) => node.dataset.today === 'true'));
+      document.getElementById('deck-dates').textContent = document.getElementById('trip-dates').textContent;
+    } else if (key === 'spots') {
+      deck.nodes = Array.from(deck.source.querySelectorAll('.spot-sheet'));
+      deck.items = deck.nodes.map((node) => {
+        const title = text(node, '.spot-sheet-title');
+        return { node, title, label: '景點', date: '', place: text(node, '.spot-count'), picker: title, caption: '景點筆記與地圖', art: 'spot' };
+      });
+    } else {
+      deck.nodes = Array.from(deck.source.querySelectorAll('.food-row'));
+      deck.items = deck.nodes.flatMap((node) => {
+        const title = text(node, '.food-name');
+        if (!title || /^(名稱|餐廳|餐廳名稱|店名|name|restaurant)$/i.test(title)) return [];
+        return [{ node, title, label: '餐飲', date: '', place: text(node, '.spot-note'), picker: title, caption: '餐飲資訊與地圖', art: 'food' }];
+      });
+    }
+    const { panel, items, picker, index } = deck;
+    panel.querySelector('.deck-count').hidden = !items.length;
+    const status = panel.querySelector('.deck-status');
+    panel.querySelector('.deck-arena').hidden = !items.length;
+    status.hidden = Boolean(items.length);
+    status.className = 'deck-status callout';
+    status.textContent = deck.nodes.length ? '可從下方查看原始清單。' : deck.source.textContent.trim() || '目前沒有資料。';
+    index.hidden = !deck.nodes.length;
+    picker.replaceChildren(...items.map((item, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const label = document.createElement('strong');
+      label.textContent = item.picker;
+      button.append(label);
+      if (item.pickerNote) {
+        const note = document.createElement('small');
+        note.textContent = item.pickerNote;
+        button.append(note);
+      }
+      button.addEventListener('click', () => selectTripDeckCard(deck, i));
+      return button;
+    }));
+    renderTripDeckCard(deck);
+    if (key === 'schedule') {
+      const current = picker.children[deck.selected];
+      if (current) picker.scrollLeft = current.offsetLeft - picker.offsetLeft;
+      const hashDay = document.getElementById(tripNavigation.route);
+      const selected = items.findIndex(({ node }) => node === hashDay);
+      if (selected >= 0) {
+        selectTripDeckCard(deck, selected, false);
+        showTripDeckDetail(deck);
+      }
+    }
+  }
+
+  function showDeckError(key, message) {
+    const deck = tripDecks.get(key);
+    const status = deck.panel.querySelector('.deck-status');
+    status.hidden = false;
+    status.className = 'deck-status error-box';
+    deck.panel.querySelector('.deck-count').hidden = true;
+    status.textContent = `資料讀取失敗：${message}`;
+    deck.panel.querySelector('.deck-arena').hidden = true;
+    deck.index.hidden = true;
+  }
+
+  function tripDeckArc(from, to, distance, radius) {
+    const limit = Math.asin(distance / radius);
+    return Array.from({ length: 17 }, (_, i) => {
+      const angle = limit * (from + (to - from) * i / 16);
+      return {
+        transform: `translate(${radius * Math.sin(angle)}px, ${radius * (1 - Math.cos(angle))}px) rotate(${angle * 180 / Math.PI}deg)`
+      };
+    });
+  }
+
+  function switchTripDeck(key) {
+    if (key === activeTripDeck || !tripDecks.has(key)) return;
+    const origin = activeTripDeck;
+    clearTripCardShuffle(tripDecks.get(origin));
+    const keys = Array.from(tripDecks.keys());
+    const direction = Math.sign(keys.indexOf(key) - keys.indexOf(origin));
+    const outgoing = tripDecks.get(origin).panel;
+    const incoming = tripDecks.get(key).panel;
+    activeTripDeck = key;
+    deckTransition.forEach((animation) => animation.cancel());
+    deckTransition = [];
+    tripDecks.forEach((deck, name) => {
+      deck.panel.classList.toggle('deck-offstage', name !== key && name !== origin);
+      deck.panel.inert = name !== key;
+      deck.index.classList.toggle('deck-offstage', name !== key);
+      deck.index.inert = name !== key;
+    });
+    document.getElementById('schedule-notes').hidden = key !== 'schedule';
+    document.querySelectorAll('[data-deck-tab]').forEach((link) => {
+      if (link.hash === `#${key}`) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+    if (deckMotionPreference.matches) {
+      outgoing.classList.add('deck-offstage');
+      return;
+    }
+    const distance = deckMain.clientWidth + 36;
+    const radius = Math.max(distance * 1.85, deckStage.clientHeight);
+    const timing = { duration: 430, easing: 'cubic-bezier(.25,.66,.27,1)', fill: 'both' };
+    const exit = outgoing.animate(tripDeckArc(0, -direction, distance, radius), timing);
+    const enter = incoming.animate(tripDeckArc(direction, 0, distance, radius), timing);
+    deckTransition = [exit, enter];
+    Promise.all([exit.finished, enter.finished]).then(() => {
+      if (deckTransition[0] !== exit) return;
+      outgoing.classList.add('deck-offstage');
+      deckTransition.forEach((animation) => animation.cancel());
+      deckTransition = [];
+    }).catch(() => {});
+  }
+
+  createTripDeck('schedule', '每日行程', '旅程路線', document.getElementById('schedule-grid'), document.getElementById('day-dialog'));
+  createTripDeck('spots', '景點收藏', '景點索引', document.getElementById('spot-groups'), document.getElementById('spot-dialog'));
+  createTripDeck('food', '餐飲收藏', '餐飲索引', document.getElementById('food-content'), document.getElementById('food-dialog'));
+
+  function showTripDeckRoute(key, previousRoute) {
+    if (!tripDecks.has(key) && key && !/^trip-day-\d+$/.test(key)) return;
+    const targetDeck = tripDecks.has(key) ? key : 'schedule';
+    if (previousRoute !== null || targetDeck !== activeTripDeck || key.startsWith('trip-day-')) {
+      document.querySelectorAll('.deck-dialog[open]').forEach((dialog) => dialog.close());
+    }
+    if (tripDecks.has(key)) switchTripDeck(key);
+    else if (!key || /^trip-day-\d+$/.test(key)) {
+      switchTripDeck('schedule');
+      const deck = tripDecks.get('schedule');
+      const index = deck.items.findIndex(({ node }) => node.id === key);
+      if (index >= 0) {
+        selectTripDeckCard(deck, index, false);
+        showTripDeckDetail(deck);
+      }
+    }
+  }
+
+  document.querySelectorAll('[data-deck-tab], a[href="#schedule"]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const key = link.hash.slice(1);
+      tripNavigation.navigate(key);
+      if (!link.hasAttribute('data-deck-tab') && activeTripDeck === key) {
+        tripDecks.get(key).panel.focus({ preventScroll: true });
+      }
+      if (scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+  });
+  tripNavigation.start(showTripDeckRoute);
+
+  document.querySelectorAll('[data-open-dialog]').forEach((button) => {
+    button.addEventListener('click', () => openTripDialog(document.getElementById(button.dataset.openDialog)));
+  });
+  document.querySelectorAll('.deck-dialog').forEach((dialog) => {
+    dialog.querySelector('[data-close-dialog]').addEventListener('click', () => closeTripDialog(dialog));
+    dialog.addEventListener('cancel', (event) => {
+      if (!tripCardFlips.has(dialog)) return;
+      event.preventDefault();
+      closeTripDialog(dialog);
+    });
+    dialog.addEventListener('close', () => {
+      const state = tripCardFlips.get(dialog);
+      if (!state) return;
+      clearTripFlipMotion(state);
+      tripCardFlips.delete(dialog);
+      state.card.classList.remove('deck-card-face-hidden');
+      dialog.classList.remove('deck-flip-closing');
+    });
+    dialog.addEventListener('click', (event) => {
+      const { left, right, top, bottom } = dialog.getBoundingClientRect();
+      if (event.target === dialog && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom)) closeTripDialog(dialog);
+    });
+  });
+</script>

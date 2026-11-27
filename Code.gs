@@ -394,11 +394,18 @@ function collectMapLocations_(spotSheets, hotelRows, foodRows = []) {
 // Resolve only the two endpoints requested by a route button.
 function resolveMapLocations(urls) {
   if (!Array.isArray(urls) || urls.length > 2) throw new Error('路線最多包含兩個位置。');
-  const cache = CacheService.getScriptCache();
+  let cache;
+  try { cache = CacheService.getScriptCache(); }
+  catch (error) { console.warn('地圖快取暫時無法使用：', error.message || String(error)); }
   return [...new Set(urls)].map((url) => {
     if (typeof url !== 'string' || !MAP_URL_PATTERN.test(url)) throw new Error('地圖連結格式不正確。');
     const key = 'map-url:v2:' + url;
-    let expanded = cache.get(key) || url;
+    const canCache = cache && key.length <= 250;
+    let expanded = url;
+    if (canCache) {
+      try { expanded = cache.get(key) || url; }
+      catch (error) { console.warn('地圖快取讀取失敗：', error.message || String(error)); }
+    }
     // Stop at the full Maps URL; fetching the Maps page itself is unnecessary.
     for (let hop = 0; hop < 5 && /^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded); hop += 1) {
       const response = UrlFetchApp.fetch(expanded, { followRedirects: false, muteHttpExceptions: true });
@@ -411,8 +418,9 @@ function resolveMapLocations(urls) {
       if (typeof next !== 'string' || !MAP_URL_PATTERN.test(next)) break;
       expanded = next;
     }
-    if (expanded !== url && !/^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded)) {
-      cache.put(key, expanded, 21600);
+    if (canCache && expanded !== url && !/^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded)) {
+      try { cache.put(key, expanded, 21600); }
+      catch (error) { console.warn('地圖快取寫入失敗：', error.message || String(error)); }
     }
     return { originalUrl: url, url: expanded };
   });
@@ -555,7 +563,7 @@ function richCellUrl_(richText, formula) {
 /**
  * Run this once in the Apps Script editor to check authorization and reading.
  */
-function testRead() {
+function testRead_() {
   const data = getTripData();
 
   Logger.log(JSON.stringify({
@@ -572,7 +580,7 @@ function testRead() {
  * automatic compatibility fallback hiding a broken Sheets API setup.
  * Re-run for representative results; service warm-up affects each sample.
  */
-function testReadPerformance() {
+function testReadPerformance_() {
   const results = [];
   const readers = [
     ['schedule-compatible', () => readRichRange_(SpreadsheetApp.openById(SPREADSHEET_ID), SOURCE_RANGES.schedule)],

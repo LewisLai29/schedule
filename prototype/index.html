@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3ed">
+<title>冬日牌組｜呱旅手帖</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #fffef8; --ground: #f2f3ed; --ink: #26443b; --muted: #5c6d61;
+    --line: #d6ded2; --rust: #9d493c; --serif: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  }
+  * { box-sizing: border-box; }
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; margin: 0; background: var(--ground); color: var(--ink); font: 1rem/1.5 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
+  body:has(dialog[open]) { overflow: hidden; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  button { color: inherit; font: inherit; cursor: pointer; }
+  a { color: inherit; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--rust); outline-offset: 4px; }
+  button:disabled { opacity: .4; cursor: default; }
+  h1, h2, p { margin: 0; }
+  .wrap { width: min(1032px, calc(100% - 36px)); margin-inline: auto; }
+  .top { border-bottom: 1px solid var(--line); background: #f8f8f1; }
+  .masthead { min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 700 1.05rem var(--serif); letter-spacing: .12em; }
+  .mark { width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 5px; color: var(--rust); font: 1.1rem system-ui; letter-spacing: 0; }
+  .info-button { display: inline-flex; gap: 7px; align-items: center; min-height: 44px; padding: 0 4px; border: 0; background: transparent; font-size: .875rem; }
+  .info-button:hover { color: var(--rust); }
+  .info-mark { display: grid; width: 17px; height: 17px; place-items: center; border: 1px solid #8da294; border-radius: 50%; font: 700 .7rem Georgia, serif; }
+  .deck-viewport { flex: 1; display: grid; overflow: clip; isolation: isolate; }
+  .deck-layout { min-width: 0; display: grid; align-content: start; row-gap: 19px; padding-block: 19px 28px; }
+  .intro { display: flex; justify-content: flex-end; }
+  .trip-meta { padding-bottom: 2px; color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .deck { min-width: 0; margin-inline: auto; max-width: 660px; }
+  .deck-meta { max-width: 490px; margin: 0 auto 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: .82rem; }
+  .deck-meta span:first-child { color: var(--ink); letter-spacing: .08em; }
+  .arena { display: grid; grid-template-columns: 44px minmax(0, 360px) 44px; gap: 9px; align-items: center; justify-content: center; }
+  .arrow { min-width: 44px; min-height: 44px; display: grid; place-items: center; background: #ffffff45; border: 1px solid #bccbbb; border-radius: 50%; }
+  .arrow:not(:disabled):hover { background: #e2ebe0; }
+  .arrow::before { content: ""; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateX(2px) rotate(135deg); }
+  .arrow.next::before { transform: translateX(-2px) rotate(-45deg); }
+  .stack { position: relative; display: grid; isolation: isolate; touch-action: pan-y pinch-zoom; }
+  .stack::before, .stack::after { content: ""; position: absolute; inset: 10px 5px 4px; z-index: -1; border: 1px solid #aebfaf; border-radius: 16px; background: #e2e9dd; transform: rotate(5deg) translate(3px, 0); }
+  .stack::after { background: #edf0e5; transform: rotate(-4deg) translate(-4px, 2px); }
+  .card { min-width: 0; position: relative; text-align: left; overflow: hidden; padding: 13px; border: 1px solid #8da798; border-radius: 16px; background: var(--paper); box-shadow: 0 15px 30px #2541371a; transform-origin: center; }
+  .card::before { position: absolute; content: ""; inset: 5px; border: 1px solid #d7e1d6; border-radius: 12px; pointer-events: none; }
+  .card:hover { border-color: var(--ink); }
+  .card:focus-visible { outline-offset: 2px; }
+  .card-head, .card-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .card-head { padding: 0 2px 8px; }
+  .card-day { color: var(--rust); font-size: .875rem; font-weight: 750; letter-spacing: .1em; white-space: nowrap; }
+  .card-date { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .art { position: relative; display: block; isolation: isolate; overflow: hidden; width: 100%; height: clamp(115px, 37vw, 173px); border-radius: 7px; background: #e9eee4; }
+  .art svg { position: absolute; width: 100%; height: 116%; inset: -8% 0; }
+  .art[data-art]:not([data-art="castle"]) svg { display: none; }
+  .landscape, .sun, .motif { position: absolute; display: none; }
+  .art:not([data-art="castle"]) :is(.landscape, .sun, .motif) { display: block; }
+  .sun { width: 31px; aspect-ratio: 1; border-radius: 50%; background: #bb7566; opacity: .62; top: 18%; right: 27%; }
+  .landscape { inset: 34% -3% 0; background: #c4d1c3; clip-path: polygon(0 78%, 24% 21%, 35% 46%, 48% 9%, 65% 54%, 83% 22%, 100% 63%, 100% 100%, 0 100%); }
+  .landscape::after { content: ""; position: absolute; inset: 41% 0 0; background: #f3f4ec; clip-path: polygon(0 25%, 39% 49%, 68% 5%, 100% 43%, 100% 100%, 0 100%); }
+  .motif { z-index: 1; }
+  [data-art="magome"] .motif { inset: 41% 25% 12%; background: #69877a; clip-path: polygon(0 42%, 24% 10%, 55% 46%, 55% 58%, 50% 58%, 50% 91%, 2% 91%, 2% 53%, 0 56%, 0 42%, 58% 46%, 78% 18%, 100% 46%, 100% 93%, 58% 93%, 58% 46%); }
+  [data-art="shirakawa"] .motif { width: 28%; height: 57%; bottom: 11%; left: 36%; background: #69877a; clip-path: polygon(50% 0, 100% 71%, 90% 71%, 90% 95%, 10% 95%, 10% 71%, 0 71%); }
+  [data-art="airport"] .motif { top: 32%; left: 35%; font-size: 3.05rem; color: #527668; transform: rotate(-16deg); }
+  .motif::before { content: ""; }
+  [data-art="airport"] .motif::before { content: "✈"; }
+  .card-title { display: block; margin: 10px 2px 1px; font: 700 clamp(1.4rem, 6vw, 2.1rem)/1.24 var(--serif); letter-spacing: .04em; }
+  .card-place { display: block; margin: 0 2px 9px; color: var(--muted); font-size: .86rem; }
+  .card-foot { border-top: 1px solid var(--line); padding: 9px 2px 1px; font-size: .875rem; color: var(--muted); }
+  .flip-cue { color: var(--rust); font-weight: 700; }
+  .route { --track: #acbbaa; min-width: 0; margin-top: 11px; padding: 12px 12px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbf5; }
+  .route-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-inline: 2px; }
+  .route-heading h2 { font: 700 1.02rem var(--serif); }
+  .route-heading p { color: var(--muted); font-size: .8rem; }
+  .route-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 6px 0 0; padding: 0; list-style: none; }
+  .route-item { position: relative; display: grid; gap: 4px; justify-items: center; align-content: center; width: 100%; min-height: 68px; padding: 5px 2px; border: 0; background: transparent; font-size: .825rem; line-height: 1.2; }
+  .route-label { font-weight: 650; }
+  .route-item time { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .route-node { position: relative; width: 14px; height: 14px; display: grid; place-items: center; }
+  .route-node::after { content: ""; z-index: 1; width: 8px; height: 8px; border: 1px solid #829b89; border-radius: 50%; background: #fbfbf5; }
+  .route-list li:not(:last-child) .route-item::before { content: ""; position: absolute; top: 16px; left: 50%; width: 100%; border-top: 1px solid var(--track); }
+  .route-item[aria-pressed="true"], .route-item[aria-pressed="true"] time { color: var(--rust); }
+  .route-item[aria-pressed="true"] .route-node::after { border-color: var(--rust); background: var(--rust); box-shadow: 0 0 0 3px #f0ded5; }
+  .route-item:hover .route-label { text-decoration: underline; text-underline-offset: 3px; }
+  dialog { width: min(100%, 540px); max-height: min(88vh, 720px); max-height: min(88dvh, 720px); max-width: 100%; padding: 0; margin: auto auto 0; overflow: auto; overscroll-behavior: contain; border: 1px solid #a6b9a7; border-radius: 18px 18px 0 0; background: var(--paper); color: var(--ink); }
+  dialog::backdrop { background: #203a337c; }
+  .sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; background: #e8eee4; border-bottom: 1px solid var(--line); }
+  .sheet-head h2 { font: 700 1.65rem/1.25 var(--serif); letter-spacing: .035em; }
+  .sheet-sub { margin-bottom: 4px; color: #8b4135; font-size: .875rem; }
+  .close { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; border: 1px solid #b3c3b3; border-radius: 50%; background: #fbfbf5; font-size: 1.3rem; }
+  .sheet-body { padding: 16px 20px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .timeline { padding: 0; margin: 0; list-style: none; }
+  .timeline li { display: grid; grid-template-columns: 64px 1fr auto; position: relative; align-items: start; gap: 10px; padding: 12px 0 15px; }
+  .timeline li::after { content: ""; position: absolute; top: 19px; left: 53px; width: 8px; height: 8px; border: 1px solid #7d9a87; border-radius: 50%; background: var(--paper); }
+  .timeline li:not(:last-child)::before { content: ""; position: absolute; top: 20px; left: 57px; height: 100%; border-left: 1px solid #b9c8b8; }
+  .timeline time { padding-top: 2px; color: var(--rust); font-size: .875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timeline strong { display: block; }
+  .timeline p, .trip-info p { margin-top: 3px; color: var(--muted); font-size: .9rem; }
+  .timeline a, .trip-info a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; color: var(--ink); font-size: .875rem; text-decoration: none; white-space: nowrap; }
+  .timeline a:hover, .trip-info a:hover { border-color: var(--ink); background: #edf1e7; }
+  .trip-info { display: grid; gap: 13px; }
+  .trip-info > div { padding: 3px 0 13px; border-bottom: 1px solid var(--line); }
+  .trip-info > div:last-child { border: 0; padding-bottom: 0; }
+  .trip-info a { margin-top: 9px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @media (min-width: 760px) {
+    .masthead { min-height: 69px; }
+    .deck-layout { grid-template-columns: minmax(210px, 1fr) minmax(400px, 1.65fr); grid-template-rows: auto auto; align-content: center; column-gap: clamp(30px, 6vw, 92px); row-gap: 26px; padding-block: 50px; }
+    .intro { display: block; align-self: end; }
+    .trip-meta { margin-top: 13px; }
+    .deck-stage { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+    .deck-meta { margin-top: 0; margin-bottom: 13px; }
+    .arena { gap: 19px; }
+    .card { padding: 16px; }
+    .card-head { padding-bottom: 12px; }
+    .art { height: 218px; }
+    .card-title { margin-top: 13px; }
+    .card-place { margin-bottom: 12px; }
+    .card-foot { padding-top: 11px; }
+    .route { margin: 0; padding: 16px 17px 10px; }
+    .route-list { grid-template-columns: 1fr; }
+    .route-item { grid-template-columns: 16px 55px 1fr; align-items: center; justify-items: start; gap: 9px; min-height: 48px; padding-inline: 3px; font-size: .95rem; }
+    .route-item time { font-size: .875rem; }
+    .route-list li:not(:last-child) .route-item::before { top: 50%; left: 9px; width: 0; height: 100%; border-top: 0; border-left: 1px solid var(--track); }
+    .route-item[aria-pressed="true"] { background: linear-gradient(90deg, transparent 17px, #f4ebe4 17px); border-radius: 6px; }
+    dialog { margin: auto; border-radius: 18px; }
+  }
+  @media (max-width: 360px) {
+    .deck-layout.wrap { width: calc(100% - 28px); }
+    .arena { gap: 5px; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+    .card { padding: 10px; }
+    .card-head { gap: 3px; }
+    .card-head span, .card-head time { font-size: .8rem; }
+    .timeline li { grid-template-columns: 58px 1fr; }
+    .timeline a { justify-self: start; grid-column: 2; }
+  }
+  .trip-nav { position: sticky; bottom: 0; z-index: 3; border-top: 1px solid var(--line); background: #fbfbf5; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .trip-nav .wrap { display: grid; width: min(100%, 520px); grid-template-columns: repeat(3, 1fr); }
+  .trip-nav button { min-height: 58px; display: grid; align-content: center; justify-items: center; gap: 3px; padding: 4px; border: 0; border-top: 2px solid transparent; background: transparent; font-size: .875rem; }
+  .trip-nav button[aria-current="page"] { color: var(--rust); border-color: var(--rust); font-weight: 700; background: #f5ece5; }
+  .trip-nav button:hover { background: #edf1e8; }
+  .nav-icon { display: block; font-size: 1.15rem; line-height: 1; }
+  .sheet-heading { flex: 1; min-width: 0; }
+  .sheet-back { flex: 0 0 44px; min-height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; font-size: 1.3rem; }
+  .sheet-back:hover { background: #dbe5d9; }
+  .detail-action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 5px 11px; border: 1px solid #c0cfc0; border-radius: 6px; background: #fcfcf6; color: var(--ink); font-size: .875rem; text-decoration: none; }
+  .detail-action:hover { border-color: #6f8c7a; background: #eef2e8; }
+  .stay-banner { width: 100%; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 9px; min-height: 49px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid #cbd7c9; border-radius: 7px; text-align: left; background: #edf1e8; }
+  .stay-banner small { color: var(--rust); font-size: .8rem; }
+  .timeline .place-link { display: inline-block; width: fit-content; min-height: 44px; margin-top: -10px; padding: 5px 0; border: 0; background: transparent; font-weight: 700; text-align: left; text-decoration: underline; text-decoration-color: #9bb29e; text-underline-offset: 4px; }
+  .timeline .place-link + p { margin-top: -3px; }
+  .timeline .transfer-row { padding-block: 0 8px; }
+  .timeline .transfer-row::after { display: none; }
+  .timeline .transfer-row::before { top: 0; height: calc(100% + 20px); }
+  .traffic { grid-column: 2 / -1; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: #f5f6ee; }
+  .traffic summary, .map-panel summary { min-height: 44px; align-content: center; cursor: pointer; font-size: .875rem; font-weight: 700; }
+  .traffic strong { font-size: .875rem; }
+  .traffic p { font-size: .85rem; }
+  .traffic .detail-action { margin: 8px 0; white-space: normal; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .filters [aria-pressed="true"] { background: #e6eee3; border-color: #789681; font-weight: 700; }
+  .region-group + .region-group { margin-top: 18px; }
+  .region-group h3 { margin: 0 0 7px; color: var(--rust); font-size: .875rem; }
+  .directory { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 9px; background: #fbfbf5; }
+  .directory li + li { border-top: 1px solid var(--line); }
+  .directory button { width: 100%; min-height: 65px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+  .directory button:hover { background: #edf1e8; }
+  .directory small, .detail-note { display: block; margin-top: 4px; color: var(--muted); font-size: .875rem; }
+  .directory .detail-cue { color: var(--muted); font-size: .8rem; }
+  .empty-directory { padding: 17px 12px; border: 1px dashed #b9c8b8; border-radius: 8px; color: var(--muted); }
+  .gallery { margin: 0 0 16px; }
+  .gallery .art { height: 156px; }
+  .gallery-scene { position: absolute; inset: 0; }
+  .gallery .art > span { transition: transform 180ms ease-out; }
+  .gallery .art[data-zoom="true"] > span { transform: scale(1.5); }
+  .gallery figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; color: var(--muted); font-size: .8rem; }
+  .gallery .filters { margin: 0; }
+  .detail-section { margin-top: 17px; padding-top: 13px; border-top: 1px solid var(--line); }
+  .detail-section h3 { margin: 0 0 5px; font: 700 1.1rem var(--serif); }
+  .detail-section ul { margin: 0; padding-left: 1.2rem; color: var(--muted); }
+  .map-panel { margin-top: 15px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; }
+  .map-panel iframe { display: block; width: 100%; height: 175px; border: 0; border-radius: 5px; background: #edf1e8; }
+  .map-panel .detail-action { margin: 8px 0; }
+  .route-stay { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 3px 4px; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; }
+  .route-stay small, .lodging-status { color: var(--rust); font-size: .8rem; }
+  .route-stay strong { font-size: .875rem; }
+  .lodging-list { padding: 0; margin: 0; list-style: none; }
+  .lodging-list li + li { border-top: 1px solid var(--line); }
+  .lodging-row { padding: 10px 0; }
+  .lodging-row strong { display: block; }
+  .lodging-row time, .lodging-nights { color: var(--muted); font-size: .875rem; }
+  .lodging-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; }
+  @media (prefers-reduced-motion: reduce) { .gallery .art > span { transition: none; } }
+  .deck-stage, .deck-index { display: grid; min-width: 0; }
+  .deck-stage > .deck, .deck-index > .route { grid-area: 1 / 1; align-self: start; }
+  .deck-stage > .deck { width: 100%; }
+  .deck-index { position: relative; z-index: 1; }
+  [data-offstage] { visibility: hidden; }
+  .shelf-kind { min-width: 0; }
+  .shelf-kind .stack { min-height: 264px; grid-area: 1 / 2; }
+  .shelf-kind .arrow { grid-area: 1 / 1; }
+  .shelf-kind .arrow.next { grid-area: 1 / 3; }
+  .shelf-kind .card { align-content: start; }
+  .shelf-kind .card-title { min-height: 1.25em; }
+  .shelf-kind .card-place { overflow-wrap: anywhere; }
+  .shelf-empty { grid-area: 1 / 2; min-height: 244px; padding: 22px 15px; display: grid; align-content: center; gap: 10px; text-align: center; border: 1px dashed #9fb5a4; border-radius: 12px; background: var(--paper); }
+  .shelf-empty p { color: var(--muted); font-size: .875rem; }
+  :is(.shelf-kind, .shelf-index) [hidden] { display: none; }
+  .shelf-index { padding-bottom: 10px; }
+  .shelf-index .filters { margin: 8px 0 0; }
+  .shelf-index .filters button { flex: 1 1 auto; }
+  .shelf-index .directory { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(114px, 1fr); overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; scrollbar-color: #aebfaf transparent; margin-top: 8px; }
+  .shelf-index .directory li + li { border-top: 0; border-left: 1px solid var(--line); }
+  .shelf-index .directory button { min-height: 46px; padding: 6px 9px; font-size: .875rem; }
+  .shelf-index .directory button[aria-pressed="true"] { background: #f4ebe4; color: var(--rust); }
+  .shelf-index .directory small { display: none; }
+  .shelf-art { position: absolute; inset: 0; }
+  [data-art="food"] .shelf-art::before,
+  [data-art="spot"] .shelf-art::before { content: ""; position: absolute; width: 88px; height: 88px; top: 50%; left: 50%; translate: -50% -50%; border-radius: 50%; background: #d5e0d3; }
+  [data-art="food"] .shelf-glyph, [data-art="spot"] .shelf-glyph { position: absolute; top: 50%; left: 50%; translate: -50% -50%; color: #466c5f; }
+  [data-art="food"] .shelf-glyph { width: 68px; height: 25px; margin-top: 12px; border: 2px solid currentColor; border-top: 3px double currentColor; border-radius: 4px 4px 30px 30px; }
+  [data-art="food"] .shelf-glyph::after { content: "♨"; position: absolute; left: 50%; bottom: 23px; translate: -50% 0; font-size: 1.9rem; line-height: 1; color: var(--rust); }
+  [data-art="spot"] .shelf-glyph { width: 32px; height: 32px; border: 2px solid currentColor; border-radius: 50% 50% 50% 3px; rotate: -45deg; }
+  [data-art="spot"] .shelf-glyph::after { content: ""; position: absolute; inset: 31%; background: var(--rust); border-radius: 50%; }
+  @media (min-width: 760px) {
+    .shelf-kind .stack, .shelf-empty { min-height: 340px; }
+    .shelf-index .directory { grid-auto-flow: row; grid-auto-columns: auto; max-height: 248px; overflow: auto; }
+    .shelf-index .directory li + li { border-left: 0; border-top: 1px solid var(--line); }
+    .shelf-index .directory small { display: block; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="masthead wrap">
+    <p class="brand"><span class="mark" aria-hidden="true">❄</span>呱旅手帖</p>
+    <button type="button" class="info-button" id="open-info" aria-haspopup="dialog"><span class="info-mark" aria-hidden="true">i</span>旅程資訊</button>
+  </div>
+</header>
+<main class="deck-viewport" id="deck-viewport">
+<div class="deck-layout wrap">
+  <section class="intro" aria-labelledby="page-title">
+    <h1 id="page-title" class="visually-hidden">冬日牌組</h1>
+    <p class="trip-meta">12.12 — 12.15 ・ 示範</p>
+  </section>
+
+  <div class="deck-stage" id="deck-stage">
+  <section class="deck" id="panel-schedule" aria-label="每日行程卡">
+    <div class="deck-meta"><span>每日行程</span><span id="position"></span></div>
+    <div class="arena">
+      <button class="arrow" type="button" id="prev" aria-label="前一天"></button>
+      <div class="stack" id="stack">
+        <button type="button" class="card" id="card" aria-haspopup="dialog">
+          <span class="card-head">
+            <span class="card-day" id="card-day"></span>
+            <time class="card-date" id="card-date"></time>
+          </span>
+          <span class="art" id="art" data-art="castle" aria-hidden="true">
+            <svg id="castle-art" class="winter-illustration" viewBox="0 0 680 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="winter-art-title winter-art-desc">
+              <title id="winter-art-title">大雪中的名古屋城</title>
+              <desc id="winter-art-desc">以紙張拼貼風格描繪覆雪的名古屋城、金鯱、松樹與遠山，朱紅色的冬日落款點綴雪景。</desc>
+              <defs>
+                <linearGradient id="winter-sky" x2="0" y2="1"><stop stop-color="#dce8e3"/><stop offset="1" stop-color="#f1f3ec"/></linearGradient>
+                <pattern id="winter-snow" width="93" height="81" patternUnits="userSpaceOnUse"><circle cx="12" cy="17" r="2.6" fill="#fff"/><circle cx="66" cy="54" r="1.8" fill="#fff"/><circle cx="88" cy="8" r="1.3" fill="#fff"/></pattern>
+              </defs>
+              <path d="M65 432V221C65 108 155 25 310 25s277 91 296 211v196Z" fill="url(#winter-sky)"/>
+              <circle cx="481" cy="128" r="42" fill="#f9f8ef"/>
+              <path d="m65 329 91-109 69 66 111-96 100 103 68-59 102 107v91H65Z" fill="#c1d2cd"/>
+              <path d="m156 220-31 38 32-7 26 1Zm180-30-42 36 43-13 30 7Zm168 44-33 29 31-8 25 9Z" fill="#f8faf5"/>
+              <path d="M30 409q103-62 217-21t249-2q82-24 157 28l-22 69H42Z" fill="#e3eae1"/>
+              <path d="m210 443 22-82h195l37 82Z" fill="#8e9d91"/>
+              <path d="m221 415 228 0m-221-24h208m-185-25-10 76m52-78-7 79m54-79 4 79m45-79 14 79m28-79 24 79" fill="none" stroke="#b9c4b6" stroke-width="3"/>
+              <path d="M251 293h157v76H251Z" fill="#e9ece1"/><path d="M275 235h109v61H275Z" fill="#f6f5e9"/><path d="M299 180h62v61h-62Z" fill="#edf0e4"/>
+              <g fill="#3e625b"><path d="M204 364q45-14 62-47h130q21 34 61 47l-41 11H244Z"/><path d="M238 292q33-12 50-38h84q18 26 50 38l-30 10H265Z"/><path d="M270 235q34-13 60-47 26 34 60 47l-25 9h-70Z"/><path d="M291 184q22-10 39-38 17 28 39 38l-18 8h-42Z"/></g>
+              <g fill="none" stroke="#fcfcf5" stroke-linecap="round" stroke-width="9"><path d="M207 360q42-12 59-43h130q21 32 58 43"/><path d="M241 289q31-11 47-35h84q18 25 47 35"/><path d="M273 231q30-12 57-43 27 31 57 43"/><path d="M294 180q20-9 36-34 16 25 36 34"/></g>
+              <g fill="#6e8274"><path d="M270 331h12v23h-12Zm27 0h12v23h-12Zm27 0h12v23h-12Zm27 0h12v23h-12Zm27 0h12v23h-12Z"/><path d="M294 268h10v18h-10Zm31 0h10v18h-10Zm31 0h10v18h-10Z"/><path d="M313 207h9v18h-9Zm25 0h9v18h-9Z"/></g>
+              <g fill="none" stroke="#b29857" stroke-width="5" stroke-linecap="round"><path d="M310 155q-11-9-5-22l7 9m38 13q11-9 5-22l-7 9"/></g>
+              <g stroke="#647c6c" stroke-width="7" fill="#688574"><path d="m117 425 11-122m-39 64 73-12m-67 41 64-8"/><path d="M79 367q-7-24 17-25 0-26 25-18 18-28 38-6 30-1 25 29-13 16-45 9-39 18-60 11Z"/><path d="M74 404q-6-24 21-24 18-27 40-9 31-15 39 13 3 22-36 17-41 17-64 3Z"/></g>
+              <g fill="none" stroke="#f7f9f1" stroke-width="9" stroke-linecap="round"><path d="M83 345q14-7 25-4m15-11q12-9 24-1m-65 61q24-14 40-7m18-3 21 4"/></g>
+              <g stroke="#728372" stroke-width="4" fill="none"><path d="M536 430V282m0 66-30-31m30 7 27-31m-27 93 36-32m-36 6-39-13m39-43-16-22"/></g>
+              <path d="M10 448q80-38 186-7t220-3q130-31 254 14v47H10Z" fill="#fafbf5"/>
+              <path d="M105 471q100-24 188 2m113-17q66-19 135-6" stroke="#dce5da" fill="none" stroke-width="2"/>
+              <path d="M55 40h555v400H55Z" fill="url(#winter-snow)"/>
+              <g transform="translate(563 65) rotate(4)"><rect width="45" height="89" rx="3" fill="#ae5547"/><text x="22" y="32" fill="#fff9ec" font-size="22" text-anchor="middle" font-family="serif">大</text><text x="22" y="64" fill="#fff9ec" font-size="22" text-anchor="middle" font-family="serif">雪</text></g>
+              <text x="71" y="102" fill="#637b70" font-size="11" letter-spacing="3" font-family="serif" transform="rotate(-90 71 102)">冬の名古屋</text>
+            </svg>
+            <span class="sun"></span><span class="landscape"></span><span class="motif"></span>
+          </span>
+          <span class="card-title" id="card-title"></span>
+          <span class="card-place" id="card-place"></span>
+          <span class="card-foot"><span id="card-count"></span><span class="flip-cue">翻卡 <span aria-hidden="true">↻</span></span></span>
+        </button>
+      </div>
+      <button class="arrow next" type="button" id="next" aria-label="後一天"></button>
+    </div>
+    <p class="visually-hidden" id="status" role="status"></p>
+  </section>
+
+  </div>
+  <div class="deck-index" id="deck-index">
+  <nav class="route" id="index-schedule" aria-labelledby="route-title">
+    <div class="route-heading"><h2 id="route-title">旅程路線</h2><p>點日期切換</p></div>
+    <ol class="route-list" id="route-list"></ol>
+    <div class="route-stay" id="route-stay">
+      <small id="route-stay-label"></small><strong id="route-stay-name"></strong>
+    </div>
+  </nav>
+  </div>
+</div>
+</main>
+<nav class="trip-nav" aria-label="旅程導覽">
+  <div class="wrap">
+    <button type="button" id="nav-schedule" data-deck-tab aria-controls="panel-schedule index-schedule" aria-current="page"><span class="nav-icon" aria-hidden="true">▤</span>行程</button>
+    <button type="button" id="nav-spots" data-deck-tab aria-controls="panel-spots index-spots"><span class="nav-icon" aria-hidden="true">⌖</span>景點</button>
+    <button type="button" id="nav-food" data-deck-tab aria-controls="panel-food index-food"><span class="nav-icon" aria-hidden="true">♨</span>餐飲</button>
+  </div>
+</nav>
+<template id="shelf-template">
+    <section class="deck shelf-kind" data-offstage inert>
+      <div class="deck-meta"><span data-shelf-label></span><span data-position role="status"></span></div>
+      <div class="arena">
+        <button class="arrow" type="button" data-step="-1" aria-label="上一張"></button>
+        <div class="stack">
+          <button type="button" class="card" data-shelf-card aria-haspopup="dialog">
+            <span class="card-head"><span class="card-day" data-card-tag></span><span class="card-date" data-card-date></span></span>
+            <span class="art" data-card-art aria-hidden="true"><span class="shelf-art"></span></span>
+            <span class="card-title" data-card-title></span>
+            <span class="card-place" data-card-place></span>
+            <span class="card-foot"><span>查看詳情</span><span class="flip-cue">翻卡 <span aria-hidden="true">↻</span></span></span>
+          </button>
+        </div>
+        <button class="arrow next" type="button" data-step="1" aria-label="下一張"></button>
+        <div class="shelf-empty" hidden><strong>這一天沒有收藏項目</strong><p>切回全旅程就能查看其他日期。</p><button class="detail-action" type="button" data-scope="all">查看全旅程</button></div>
+      </div>
+    </section>
+    <section class="route shelf-index" data-offstage inert>
+      <div class="route-heading"><h2>選擇卡片</h2><p>點卡名切換</p></div>
+      <div class="filters" role="group" aria-label="依日期篩選">
+        <button type="button" class="detail-action" data-scope="all" aria-pressed="true">全旅程</button>
+        <button type="button" class="detail-action" data-scope="day" aria-pressed="false"></button>
+      </div>
+      <ul class="directory"></ul>
+    </section>
+</template>
+<dialog id="sheet" aria-labelledby="sheet-title" aria-describedby="sheet-sub">
+  <div class="sheet-head">
+    <button type="button" class="sheet-back" id="sheet-back" aria-label="返回上一層" hidden>‹</button>
+    <div class="sheet-heading"><p class="sheet-sub" id="sheet-sub"></p><h2 id="sheet-title"></h2></div>
+    <button type="button" class="close" id="close-sheet" aria-label="關閉" autofocus>×</button>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</dialog>
+
+<script>
+  const days = [
+    { date: "2026-12-12", weekday: "六", title: "城下的初雪", place: "名古屋市區", station: "名古屋", art: "castle", lodging: "nagoya", stops: [
+      ["09:30", "名古屋城", "從正門進城，先逛本丸御殿。", "名古屋城", "castle"],
+      ["12:15", "午餐・味噌豬排", "在榮商圈找個地方坐下來吃。", "矢場とん 矢場町本店", "miso"],
+      ["15:00", "大須商店街", "留點時間逛小店，買份熱點心。", "大須商店街", "osu"]
+    ] },
+    { date: "2026-12-13", weekday: "日", title: "走進山間宿場", place: "中津川・馬籠宿", station: "馬籠宿", art: "magome", lodging: "nagoya", stops: [
+      ["08:30", "名古屋站集合", "搭 JR 前往中津川，轉乘往馬籠的巴士。", "JR 名古屋站"],
+      ["10:45", "馬籠宿散步", "沿石板路走到展望台。", "馬籠宿", "magome", "magome"],
+      ["13:00", "午餐・蕎麥麵", "在宿場挑一間店休息。", "馬籠宿 蕎麥麵", "soba"]
+    ] },
+    { date: "2026-12-14", weekday: "一", title: "雪落合掌村", place: "岐阜・白川鄉", station: "白川鄉", art: "shirakawa", lodging: "village", stops: [
+      ["08:00", "名鐵巴士中心", "集合後搭車前往白川鄉。", "名鐵巴士中心"],
+      ["11:15", "荻町合掌聚落", "沿村內步道散步，保留拍照時間。", "白川鄉 荻町", "village"],
+      ["14:00", "城山展望台", "步道開放時再上山看聚落全景。", "荻町城跡展望台", "lookout"]
+    ] },
+    { date: "2026-12-15", weekday: "二", title: "帶著冬天回家", place: "常滑・中部國際機場", station: "常滑", art: "airport", lodging: "village", checkout: true, stops: [
+      ["09:00", "退房與買伴手禮", "行李整理好後前往名古屋站。", "名古屋站"],
+      ["12:30", "往中部國際機場", "經名古屋轉往機場，預留報到時間。", "中部國際機場"]
+    ] }
+  ];
+
+  const places = {
+    castle: { kind: "spot", region: "名古屋", name: "名古屋城", tag: "城郭・庭園", art: "castle", query: "名古屋城", note: "從正門走往本丸御殿，回程可沿城牆慢慢散步。", tips: ["先存好正門位置，方便同行者會合。", "本丸御殿與城內各區的開放資訊出發前確認。"] },
+    osu: { kind: "spot", region: "名古屋", name: "大須商店街", tag: "街區散步・小吃", query: "大須商店街", note: "沿有屋簷的商店街閒逛，可順路到大須觀音。", tips: ["把大須觀音當作集合點。"] },
+    magome: { kind: "spot", region: "馬籠宿", name: "馬籠宿", tag: "古街・石板坡道", art: "magome", query: "馬籠宿", note: "沿坡道穿過宿場街，走到展望台再折返。", tips: ["上坡段預留休息與拍照時間。", "回程先確認巴士站的位置。"] },
+    village: { kind: "spot", region: "白川鄉", name: "荻町合掌聚落", tag: "聚落・冬日散步", art: "shirakawa", query: "白川鄉 荻町", note: "從巴士站進村，沿步道慢慢走，留時間拍照。", tips: ["進入民宅前先確認是否對外開放。"] },
+    lookout: { kind: "spot", region: "白川鄉", name: "城山展望台", tag: "聚落全景", query: "荻町城跡展望台", note: "步道開放時再上山，留意回程集合時間。", tips: ["積雪時依現場告示調整路線。"] },
+    miso: { kind: "food", region: "名古屋", name: "矢場とん・矢場町本店", tag: "味噌豬排・午餐候選", query: "矢場とん 矢場町本店", note: "從名古屋城前往大須的午餐候選。", tips: ["若排隊太久，就把午餐改到大須商店街。"] },
+    soba: { kind: "food", region: "馬籠宿", name: "馬籠宿蕎麥麵", tag: "熱蕎麥麵・店家待選", query: "馬籠宿 蕎麥麵", note: "逛完宿場後再看附近店家，保留彈性用餐時間。", tips: ["搭回程巴士前先確認出發時間。"] }
+  };
+
+  const stays = {
+    nagoya: { name: "名古屋站周邊住宿", region: "名古屋", checkIn: "2026-12-12", checkOut: "2026-12-14", nights: 2, query: "JR 名古屋站", note: "以名古屋站為集合與轉乘點。", arrival: "從名古屋站步行，飯店確認後補上出口與路線。" },
+    village: { name: "荻町聚落周邊住宿", region: "白川鄉", checkIn: "2026-12-14", checkOut: "2026-12-15", nights: 1, query: "白川鄉巴士總站", note: "把隔天往機場的轉乘時間留寬一點。", arrival: "從白川鄉巴士總站出發，住宿確認後補上抵達方式。" }
+  };
+
+  const transfers = {
+    magome: { title: "中津川站至馬籠宿", origin: "中津川站", destination: "馬籠宿", note: "到中津川站後轉乘巴士，先確認站牌與回程末班。班次待出發前確認。" }
+  };
+
+  const byId = (id) => document.getElementById(id);
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const card = byId("card");
+  const sheet = byId("sheet");
+  const prev = byId("prev");
+  const next = byId("next");
+  const position = byId("position");
+  const number = (index) => String(index + 1).padStart(2, "0");
+  const shortDate = (date) => date.slice(5).replace("-", "/");
+  let selected = 0;
+  let cardAnimation;
+
+  function dateButton(day, index) {
+    return `<li><button type="button" class="route-item" data-day="${index}" aria-pressed="${index === selected}" aria-label="${shortDate(day.date)} ${day.place}">
+      <span class="route-node" aria-hidden="true"></span><time datetime="${day.date}">${shortDate(day.date)}</time><span class="route-label">${day.station}</span>
+    </button></li>`;
+  }
+
+  function renderDeck() {
+    const day = days[selected];
+    position.textContent = `${number(selected)} / ${String(days.length).padStart(2, "0")}`;
+    byId("card-day").textContent = `DAY ${number(selected)}`;
+    const date = byId("card-date");
+    date.dateTime = day.date;
+    date.textContent = `${shortDate(day.date)} 週${day.weekday}`;
+    byId("art").dataset.art = day.art;
+    byId("card-title").textContent = day.title;
+    byId("card-place").textContent = day.place;
+    byId("card-count").textContent = `${day.stops.length} 站行程`;
+    byId("route-stay-label").textContent = stayStatus(day);
+    byId("route-stay-name").textContent = stays[day.lodging].name;
+    prev.disabled = selected === 0;
+    next.disabled = selected === days.length - 1;
+    document.querySelectorAll("[data-day]").forEach((button) => {
+      button.setAttribute("aria-pressed", Number(button.dataset.day) === selected);
+    });
+  }
+
+  function selectDay(index) {
+    if (index < 0 || index >= days.length || index === selected) return;
+    const direction = Math.sign(index - selected);
+    selected = index;
+    renderDeck();
+    byId("status").textContent = `第 ${selected + 1} 天，${shortDate(days[selected].date)}，${days[selected].place}`;
+    cardAnimation?.cancel();
+    if (!reducedMotion.matches) {
+      cardAnimation = card.animate(
+        [{ transform: `translateX(${direction * 13}px) rotate(${direction * 2}deg)`, opacity: .65 }, { transform: "none", opacity: 1 }],
+        { duration: 210, easing: "cubic-bezier(.2,.75,.3,1)" }
+      );
+    }
+  }
+
+  const sheetBody = byId("sheet-body");
+  const backButton = byId("sheet-back");
+  const closeButton = byId("close-sheet");
+  const views = [];
+
+  function activateView(view) {
+    byId("sheet-title").textContent = view.title;
+    byId("sheet-sub").textContent = view.subtitle;
+    backButton.hidden = views.length < 2;
+    view.content.hidden = false;
+    sheet.scrollTop = view.scroll || 0;
+  }
+
+  function openSheet(title, subtitle, markup, trigger = document.activeElement) {
+    const previous = views.at(-1);
+    if (previous) {
+      previous.scroll = sheet.scrollTop;
+      previous.trigger = trigger;
+      previous.content.hidden = true;
+    }
+    const content = document.createElement("div");
+    content.innerHTML = markup;
+    sheetBody.append(content);
+    const view = { title, subtitle, content };
+    views.push(view);
+    if (!sheet.open) sheet.showModal();
+    activateView(view);
+    (previous ? backButton : closeButton).focus({ preventScroll: true });
+  }
+
+  function backInSheet() {
+    if (views.length <= 1) return;
+    views.pop().content.remove();
+    const previous = views.at(-1);
+    activateView(previous);
+    previous.trigger?.focus({ preventScroll: true });
+  }
+
+  function mapUrl(query) {
+    return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(query + " 日本");
+  }
+
+  function mapLink(query, label = "開啟 Google Maps", className = "detail-action") {
+    return `<a class="${className}" href="${mapUrl(query)}" target="_blank" rel="noopener">${label}</a>`;
+  }
+
+  function mapPanel(query, name) {
+    const src = "https://www.google.com/maps?q=" + encodeURIComponent(query + " 日本") + "&amp;output=embed&amp;hl=zh-TW";
+    return `<details class="map-panel"><summary>顯示地圖</summary><iframe data-src="${src}" title="${name}地圖"></iframe>${mapLink(query)}</details>`;
+  }
+
+  function transferMarkup(id) {
+    const trip = transfers[id];
+    const route = new URLSearchParams({ api: "1", origin: trip.origin + " 日本", destination: trip.destination + " 日本", travelmode: "transit" });
+    return `<details class="traffic"><summary>${trip.title}・交通筆記</summary><p>${trip.note}</p>
+      <a class="detail-action" href="https://www.google.com/maps/dir/?${route.toString().replaceAll("&", "&amp;")}" target="_blank" rel="noopener">地圖導引</a></details>`;
+  }
+
+  function openDay() {
+    const day = days[selected];
+    const stops = day.stops.map(([time, title, note, query, place, transfer]) => {
+      const heading = place ? `<button type="button" class="place-link" data-place="${place}">${title}</button>` : `<strong>${title}</strong>`;
+      const leg = transfer ? `<li class="transfer-row">${transferMarkup(transfer)}</li>` : "";
+      return `${leg}<li><time datetime="${time}">${time}</time><div>${heading}<p>${note}</p></div>${mapLink(query, `地圖<span class="visually-hidden">，${title}</span>`, "")}</li>`;
+    }).join("");
+    const stay = stays[day.lodging];
+    const banner = `<div class="stay-banner"><small>${stayStatus(day)}</small><strong>${stay.name}</strong></div>`;
+    openSheet(day.title, `${shortDate(day.date)} 週${day.weekday} ・ ${day.place}`, `${banner}<ol class="timeline">${stops}</ol>`);
+    if (!reducedMotion.matches) {
+      sheet.animate(
+        [{ transform: "translateY(18px) rotateX(-12deg)", opacity: .4 }, { transform: "none", opacity: 1 }],
+        { duration: 220, easing: "ease-out" }
+      );
+    }
+  }
+
+  function galleryMarkup(place) {
+    if (!place.art) return "";
+    const castle = place.art === "castle" ? '<svg viewBox="0 0 680 520" aria-hidden="true"><use href="#castle-art"></use></svg>' : "";
+    return `<figure class="gallery"><div class="art" data-art="${place.art}" role="img" aria-label="${place.name}插畫示意">
+      <span class="gallery-scene">${castle}<span class="sun"></span><span class="landscape"></span><span class="motif"></span></span></div>
+      <figcaption><span>插畫示意</span><div class="filters" role="group" aria-label="插畫視角">
+        <button type="button" class="detail-action" data-zoom-choice="false" aria-pressed="true">全景</button>
+        <button type="button" class="detail-action" data-zoom-choice="true" aria-pressed="false">局部</button>
+      </div></figcaption></figure>`;
+  }
+
+  function openPlace(id, trigger) {
+    const place = places[id];
+    openSheet(place.name, `${place.region} ・ ${place.tag}`, `${galleryMarkup(place)}<p class="detail-note">${place.note}</p>
+      <section class="detail-section"><h3>旅遊筆記</h3><ul>${place.tips.map((tip) => `<li>${tip}</li>`).join("")}</ul></section>
+      ${mapPanel(place.query, place.name)}`, trigger);
+  }
+
+  function stayStatus(day) {
+    return day.checkout ? "今日退房" : "今晚住宿";
+  }
+
+  function lodgingMarkup() {
+    const day = days[selected];
+    const byCheckIn = Object.entries(stays).sort(([, a], [, b]) => a.checkIn.localeCompare(b.checkIn));
+    const rows = byCheckIn.map(([id, stay]) => {
+      const status = id === day.lodging ? `<span class="lodging-status">${stayStatus(day)}</span>` : "";
+      return `<li class="lodging-row"><strong>${stay.name}</strong><div class="lodging-summary">
+        <span><time datetime="${stay.checkIn}">${shortDate(stay.checkIn)}</time>–<time datetime="${stay.checkOut}">${shortDate(stay.checkOut)}</time></span>
+        <span class="lodging-nights">${stay.nights} 晚</span>${status}</div>
+        <p>${stay.arrival}</p>${mapLink(stay.query)}</li>`;
+    }).join("");
+    return `<div><strong>住宿</strong><ul class="lodging-list">${rows}</ul></div>`;
+  }
+
+  function updatePressed(button, selector) {
+    button.parentElement.querySelectorAll(selector).forEach((choice) => choice.setAttribute("aria-pressed", choice === button));
+  }
+
+  sheetBody.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.place) {
+      openPlace(button.dataset.place, button);
+    } else if (button.dataset.zoomChoice) {
+      updatePressed(button, "[data-zoom-choice]");
+      button.closest("figure").querySelector(".art").dataset.zoom = button.dataset.zoomChoice;
+    }
+  });
+
+  sheetBody.addEventListener("toggle", (event) => {
+    if (!event.target.matches("details.map-panel[open]")) return;
+    const frame = event.target.querySelector("iframe[data-src]");
+    if (!frame) return;
+    frame.src = frame.dataset.src;
+    frame.removeAttribute("data-src");
+  }, true);
+
+  const routeList = byId("route-list");
+  routeList.innerHTML = days.map(dateButton).join("");
+  renderDeck();
+
+  routeList.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-day]");
+    if (choice) selectDay(Number(choice.dataset.day));
+  });
+
+  function stepDay(change, source, other) {
+    selectDay(selected + change);
+    if (source.disabled) other.focus({ preventScroll: true });
+  }
+
+  prev.addEventListener("click", () => stepDay(-1, prev, next));
+  next.addEventListener("click", () => stepDay(1, next, prev));
+  function bindCardGestures(surface, button, step, open) {
+    let start = null;
+    let ignoreClickUntil = 0;
+    surface.addEventListener("pointerdown", (event) => {
+      if (event.isPrimary && event.pointerType !== "mouse") {
+        start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    });
+    surface.addEventListener("pointercancel", () => { start = null; });
+    surface.addEventListener("pointerup", (event) => {
+      if (start?.id !== event.pointerId) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      start = null;
+      if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+        ignoreClickUntil = performance.now() + 350;
+        step(dx < 0 ? 1 : -1);
+      }
+    });
+    button.addEventListener("click", (event) => {
+      if (event.detail === 0 || performance.now() >= ignoreClickUntil) open(button);
+    });
+    button.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    });
+  }
+
+  bindCardGestures(byId("stack"), card, (change) => selectDay(selected + change), openDay);
+
+  const viewport = byId("deck-viewport");
+  const stage = byId("deck-stage");
+  const indexArea = byId("deck-index");
+  const pageTitle = byId("page-title");
+  const labels = [
+    { key: "spots", title: "景點牌組", label: "景點收藏", tag: "景點", kind: "spot" },
+    { key: "food", title: "餐飲牌組", label: "餐飲收藏", tag: "餐飲", kind: "food" },
+  ];
+  const shelves = [null, ...labels.map(createShelf)];
+  const panels = Array.from(stage.children);
+  const indexes = Array.from(indexArea.children);
+  const tabs = Array.from(document.querySelectorAll("[data-deck-tab]"));
+  let activePanel = 0;
+  let panelMotion = [];
+
+  function getShelfCards(shelf) {
+    const day = days[selected];
+    return Object.keys(places).filter((id) => {
+      const item = places[id];
+      return item.kind === shelf.kind && (shelf.scope === "all" || item.region === day.station);
+    });
+  }
+
+  function refreshShelf(shelf) {
+    const day = days[selected];
+    shelf.ids = getShelfCards(shelf);
+    if (!shelf.ids.includes(shelf.selected)) shelf.selected = shelf.ids[0];
+    const filters = shelf.route.querySelector(".filters");
+    const dayFilter = filters.querySelector('[data-scope="day"]');
+    dayFilter.textContent = `${shortDate(day.date)} ・ ${day.station}`;
+    updatePressed(filters.querySelector(`[data-scope="${shelf.scope}"]`), "[data-scope]");
+    shelf.index.innerHTML = shelf.ids.map((id) => {
+      const item = places[id];
+      return `<li><button type="button" data-pick="${id}" aria-pressed="false"><span><strong>${item.name}</strong><small>${item.region}</small></span></button></li>`;
+    }).join("");
+    shelf.index.hidden = !shelf.ids.length;
+    renderShelfCard(shelf);
+  }
+
+  function renderShelfCard(shelf) {
+    const { panel, ids, selected: selectedId, kind } = shelf;
+    const index = ids.indexOf(selectedId);
+    const empty = index === -1;
+    panel.querySelector(".shelf-empty").hidden = !empty;
+    shelf.card.parentElement.hidden = empty;
+    const [prevCard, nextCard] = panel.querySelectorAll("[data-step]");
+    prevCard.disabled = index <= 0;
+    nextCard.disabled = index < 0 || index >= ids.length - 1;
+    const position = panel.querySelector("[data-position]");
+    position.textContent = empty ? "0 張卡片" : `${number(index)} / ${String(ids.length).padStart(2, "0")}`;
+    if (empty) return;
+    const item = places[selectedId];
+    panel.querySelector("[data-card-tag]").textContent = shelf.tag;
+    panel.querySelector("[data-card-date]").textContent = item.region;
+    panel.querySelector("[data-card-title]").textContent = item.name;
+    panel.querySelector("[data-card-place]").textContent = item.tag;
+    const art = panel.querySelector("[data-card-art]");
+    art.dataset.art = item.art || kind;
+    const castle = item.art === "castle" ? '<svg viewBox="0 0 680 520" aria-hidden="true"><use href="#castle-art"></use></svg>' : "";
+    art.firstElementChild.innerHTML = item.art
+      ? `${castle}<span class="sun"></span><span class="landscape"></span><span class="motif"></span>`
+      : '<span class="shelf-glyph"></span>';
+    shelf.index.querySelectorAll("[data-pick]").forEach((button) => button.setAttribute("aria-pressed", button.dataset.pick === selectedId));
+  }
+
+  function selectShelfCard(shelf, id) {
+    if (!id || shelf.selected === id) return;
+    const direction = Math.sign(shelf.ids.indexOf(id) - shelf.ids.indexOf(shelf.selected));
+    shelf.selected = id;
+    renderShelfCard(shelf);
+    shelf.motion?.cancel();
+    if (!reducedMotion.matches) {
+      shelf.motion = shelf.card.animate(
+        [{ transform: `translateX(${direction * 13}px) rotate(${direction * 2}deg)`, opacity: .65 }, { transform: "none", opacity: 1 }],
+        { duration: 210, easing: "cubic-bezier(.2,.75,.3,1)" }
+      );
+    }
+  }
+
+  function createShelf(config) {
+    const [panel, route] = byId("shelf-template").content.cloneNode(true).children;
+    const card = panel.querySelector("[data-shelf-card]");
+    const shelf = { ...config, panel, route, card, index: route.querySelector(".directory"), ids: [], scope: "all" };
+    panel.id = `panel-${config.key}`;
+    route.id = `index-${config.key}`;
+    panel.setAttribute("aria-label", config.label);
+    panel.querySelector("[data-shelf-label]").textContent = config.label;
+    const step = (change) => selectShelfCard(shelf, shelf.ids[shelf.ids.indexOf(shelf.selected) + change]);
+    bindCardGestures(card.parentElement, card, step, () => openPlace(shelf.selected, card));
+    const handleChoice = (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.step) {
+        step(Number(button.dataset.step));
+        if (button.disabled) panel.querySelector(`[data-step="${-Number(button.dataset.step)}"]`).focus({ preventScroll: true });
+      } else if (button.dataset.scope) {
+        shelf.scope = button.dataset.scope;
+        refreshShelf(shelf);
+        if (button.closest(".shelf-empty")) route.querySelector('.filters [data-scope="all"]').focus({ preventScroll: true });
+      } else if (button.dataset.pick) {
+        selectShelfCard(shelf, button.dataset.pick);
+      }
+    };
+    panel.addEventListener("click", handleChoice);
+    route.addEventListener("click", handleChoice);
+    stage.append(panel);
+    indexArea.append(route);
+    refreshShelf(shelf);
+    return shelf;
+  }
+
+  function arcFrames(start, end, travel, radius) {
+    const limit = Math.asin(travel / radius);
+    return Array.from({ length: 17 }, (_, step) => {
+      const angle = limit * (start + (end - start) * step / 16);
+      const x = radius * Math.sin(angle);
+      const y = radius * (1 - Math.cos(angle));
+      const degrees = angle * 180 / Math.PI;
+      return { transform: `translate(${x}px, ${y}px) rotate(${degrees}deg)` };
+    });
+  }
+
+  function changePanel(index) {
+    if (index === activePanel) {
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
+    const origin = activePanel;
+    const direction = Math.sign(index - origin);
+    const outgoing = panels[origin];
+    const incoming = panels[index];
+    activePanel = index;
+    panelMotion.forEach((animation) => animation.cancel());
+    panelMotion = [];
+    panels.forEach((panel, panelIndex) => {
+      panel.toggleAttribute("data-offstage", panelIndex !== origin && panelIndex !== index);
+      panel.inert = panelIndex !== index;
+    });
+    indexes[origin].toggleAttribute("data-offstage", true);
+    indexes[origin].inert = true;
+    indexes[index].toggleAttribute("data-offstage", false);
+    indexes[index].inert = false;
+    pageTitle.textContent = shelves[index]?.title || "冬日牌組";
+    tabs[origin].removeAttribute("aria-current");
+    tabs[index].setAttribute("aria-current", "page");
+    if (shelves[index]) refreshShelf(shelves[index]);
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "instant" });
+    if (reducedMotion.matches) {
+      outgoing.toggleAttribute("data-offstage", true);
+      return;
+    }
+
+    const travel = viewport.clientWidth + 36;
+    const radius = Math.max(travel * 1.85, viewport.clientHeight);
+    const timing = { duration: 430, easing: "cubic-bezier(.25,.66,.27,1)", fill: "both" };
+    const exit = outgoing.animate(arcFrames(0, -direction, travel, radius), timing);
+    const enter = incoming.animate(arcFrames(direction, 0, travel, radius), timing);
+    panelMotion = [exit, enter];
+    Promise.all([exit.finished, enter.finished]).then(() => {
+      if (panelMotion[0] !== exit) return;
+      outgoing.toggleAttribute("data-offstage", true);
+      panelMotion.forEach((animation) => animation.cancel());
+      panelMotion = [];
+    }).catch(() => {});
+  }
+
+  tabs.forEach((tab, index) => tab.addEventListener("click", () => changePanel(index)));
+
+
+  byId("open-info").addEventListener("click", () => {
+    openSheet("旅程資訊", "2026/12/12–12/15 ・ 示範行程", `
+      <div class="trip-info"><div><strong>去程・12/12</strong><p>台灣至中部國際機場，航班和抵達時間待填。</p></div>
+      <div><strong>回程・12/15</strong><p>中部國際機場至台灣，航班和報到時間待填。</p></div>${lodgingMarkup()}</div>
+      ${mapPanel("中部國際機場", "中部國際機場")}`);
+  });
+
+  function closeSheet() {
+    sheet.close();
+    views.length = 0;
+    sheetBody.replaceChildren();
+  }
+
+  backButton.addEventListener("click", backInSheet);
+  closeButton.addEventListener("click", closeSheet);
+  sheet.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (views.length > 1) backInSheet();
+    else closeSheet();
+  });
+  sheet.addEventListener("click", (event) => {
+    if (event.target === sheet) {
+      const box = sheet.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) closeSheet();
+    }
+  });
+</script>
+</body>
+</html>

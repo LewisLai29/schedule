@@ -2,13 +2,13 @@
 
 Google Apps Script HTML Service 行程網站。
 
-## 名古屋 × 大雪視覺版
+## 牌組介面
 
-以「呱旅手帖」為主題，採用霧白紙感、墨綠與朱紅配色，搭配 `WinterArt.html` 的內嵌名古屋城雪景 SVG。首頁、旅程資訊、固定導覽、每日行程、景點、餐飲與頁尾皆使用同一套冬日視覺；手機版改為單欄，保留鍵盤操作與減少動態效果設定。
+以「呱旅手帖」的霧白、墨綠與朱紅搭配原有名古屋城雪景插畫與同系列的冬日行程卡面。其餘卡面依當日行程關鍵字選圖，兩天鷲岳滑雪分別使用雪場和滑道插畫。插畫為旅程示意。底部固定提供行程、景點與餐飲入口。切換行程、景點或餐飲時，只有牌組沿弧線轉場，索引維持水平。牌組支援左右滑動、按鈕、鍵盤方向鍵和減少動態效果設定。
 
-部署此版本時，請同步更新 `Index.html`、`Styles.html`、`ScheduleRenderer.html`、`App.html`，並在 Apps Script 新增 **WinterArt.html**，再更新部署版本。插畫不依賴外部圖片服務。主標題、副標題與航班仍由 `settings` 控制；若要配合新主題，可將標題設定為「名古屋，大雪紀行」。雪景為主題插畫，並非即時天氣資訊。
+每日行程以裝置的本地日期比對當天，旅程之外預設第一天。點卡可查看原本的行程、交通筆記與地圖，索引也提供完整清單。景點依原有工作表分組，餐飲依原有資料列呈現，兩組都可以查看完整清單。住宿資料與地圖連結顯示在旅程資訊內，日期列上方和當日詳情顯示今晚住宿。每天欄位最後一個非空白項目是當晚住宿，橫向合併的住宿格會套用到每個涵蓋的日期；最後一筆若是明確的航班項目，則仍列在當日行程。當日無法對應住宿時會顯示「當日住宿未確認」，有旅程住宿清單時可直接開啟旅程資訊查看。試算表的標題、副標題、航班、日期與住宿設定仍使用原有欄位。
 
-760px 以下使用手機操作版：首頁縮為短標題搭配雪景縮圖，住宿、航班與日期預設收合，底部固定提供行程、景點、餐飲三個入口，並預留手機底部安全區。行程上方提供固定日期列，可左右滑動並直接展開、定位選定日期；既有日期卡片與地圖不會被重建，保留已展開的資料。當天依裝置本地日期比對完整年月日；今天不在行程內時，手機版預設展開第一天。行程載入失敗時隱藏日期列，其他成功讀取的區塊仍可操作。
+部署時在 Apps Script 新增 `DayArt.html`、`Deck.html`、`DeckStyles.html`、`TripNavigation.html`，同步更新 `Index.html`、`App.html`、`Code.gs`、`ScheduleRenderer.html`、`TripRenderer.html`、`SpotRenderer.html`、`SpotGallery.html`、`Maps.html`、`Styles.html`、`WinterArt.html`，再更新部署版本。
 
 ## 景點之間的交通筆記
 
@@ -24,7 +24,7 @@ Google Apps Script HTML Service 行程網站。
 
 行程讀取新增註解，並額外讀取選用的 `traffic` 全部使用中欄位與 B 欄起的儲存格圖片；多欄原生圖片使用一次範圍讀取。下文原有的兩次批次資料請求統計不包含這個新增讀取。部署時同步更新 `Code.gs`、`ScheduleRenderer.html`、`TripRenderer.html`、`SpotGallery.html`、`Maps.html`、`Styles.html`，並更新 Apps Script 部署版本。
 
-本機檢查：`node tests/traffic.test.cjs`，涵蓋註解、合併儲存格、批次與相容讀取、B 欄圖片、連結安全與卡片位置。Apps Script 實際授權及 Sheet 資料仍需部署後驗證。
+本機檢查：`node tests/traffic.test.cjs` 與 `node tests/trip-navigation.test.cjs`。交通測試涵蓋註解、合併儲存格、批次與相容讀取、B 欄圖片、連結安全與卡片位置。Apps Script 實際授權及 Sheet 資料仍需部署後驗證。
 
 ## 自訂標題、副標題與航班
 
@@ -58,15 +58,19 @@ Google Apps Script HTML Service 行程網站。
 | 檔案 | 職責 |
 | --- | --- |
 | `Code.gs` | 讀取試算表、A 欄圖片與提供 HTML 範本 |
-| `Index.html` | 頁面骨架與模組載入順序 |
+| `Index.html` | 頁面骨架、牌面範本、詳情面板與模組載入順序 |
+| `Deck.html` | 日期與卡片選擇、弧形轉場，以及既有詳情的顯示狀態 |
+| `TripNavigation.html` | 牌組網址、瀏覽器返回與圖庫歷史紀錄 |
+| `DeckStyles.html` | 牌面、固定索引、捷徑與詳情面板的介面樣式 |
 | `TripRenderer.html` | 共用文字／連結工具、住宿／餐飲渲染、整體渲染流程 |
-| `ScheduleRenderer.html` | 日期與行程解析、每日卡片、展開動畫 |
+| `ScheduleRenderer.html` | 日期與行程解析、時間軸、交通筆記 |
 | `SpotRenderer.html` | 景點解析、卡片與資訊區塊 |
 | `SpotGallery.html` | 圖庫 HTML、左右切換、popup 生命週期與縮放手勢 |
 | `Maps.html` | 地圖按鈕、交通路線與地圖展開動畫 |
 | `App.html` | 資料請求、錯誤處理與啟動 |
 | `Styles.html` | 共用版面與行程／景點樣式 |
 | `WinterArt.html` | 名古屋城覆雪的原創向量插畫 |
+| `DayArt.html` | Apps Script 內嵌使用的七張 WebP 行程插畫，檔案副本在 `art/winter-days/` |
 | `SpotGalleryStyles.html` | 圖庫與 popup 樣式 |
 
 ## 載入與更新
@@ -84,7 +88,7 @@ Sheets API 未啟用或讀取失敗時會記錄原因並退回相容讀取，維
 
 Apps Script 執行記錄會標示 `Sheets API batch` 或 `compatibility reader` 與後端耗時。
 
-景點與餐飲清單的「顯示地圖」固定在項目下方向下展開小地圖，再次點擊「隱藏地圖」收合；保留 260ms 動畫與首次展開才載入 iframe 的行為。小地圖沿用原本的地點名稱查詢，只有面板內的「在 Google Maps 開啟」連結會另開分頁。此流程與每日行程的交通路線按鈕分開初始化，不因資料中有地圖連結就改成直接跳轉。
+景點與餐飲清單的「顯示地圖」固定在項目下方向下展開小地圖，再次點擊「隱藏地圖」收合；保留 260ms 動畫與首次展開才載入 iframe 的行為。小地圖沿用原本的地點名稱查詢，只有面板內的「在 Google Maps 開啟」連結會另開分頁，景點有智慧方塊時會使用它的連結。此流程與每日行程的交通路線按鈕分開初始化，不因資料中有地圖連結就改成直接跳轉。
 
 交通路線使用景點、餐飲與住宿資料的 Google Maps 位置；優先讀取第二欄地圖連結，也支援名稱欄的地圖連結。地點智慧方塊的網址透過 Google Sheets API 的 `chipRuns.chip.richLinkProperties.uri` 讀取，以 `cell.mapUrl` 加入既有位置索引，保留原本的顯示文字與一般超連結。
 

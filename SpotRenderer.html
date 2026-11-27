@@ -10,9 +10,10 @@
         const d = row?.[3] || {};
         const aText = cellText(a);
         const bText = cellText(b);
+        const chipUrl = mapCellUrl({ mapUrl: b.mapUrl }) || mapCellUrl({ mapUrl: a.mapUrl });
         const note = /^(備註|備注|備考|notes?)$/i.test(cellText(c)) ? null : c;
 
-        if (aText && !bText && !cellText(c) && !cellText(d) && !cellUrl(a)) {
+        if (aText && !bText && !cellText(c) && !cellText(d) && !cellUrl(a) && !chipUrl) {
           current = { name: aText, items: [], resources: [] };
           groups.push(current);
           return;
@@ -24,8 +25,8 @@
           groups.push(current);
         }
 
-        if (aText && (bText || cellUrl(a) || cellUrl(b) || cellText(note))) {
-          current.items.push({ name: a, english: b, note, isLink: Boolean(cellUrl(a)) });
+        if (aText && (bText || cellUrl(a) || cellUrl(b) || cellText(note) || chipUrl)) {
+          current.items.push({ name: a, english: b, note, chipUrl, isLink: !chipUrl && Boolean(cellUrl(a)) });
         }
         if (cellText(d)) current.resources.push(d);
       });
@@ -43,7 +44,7 @@
         }
 
         return `<li>
-          <div class="spot-item-content"><div class="spot-name">${escapeHtml(cellText(item.name))}<span class="spot-en">${escapeHtml(cellText(item.english))}</span></div>${note}</div>
+          <div class="spot-item-content"><div class="spot-name" data-spot-name="${escapeHtml(cellText(item.name))}"${item.chipUrl ? ` data-map-url="${escapeHtml(item.chipUrl)}"` : ''}>${linkMarkup(item.name)}<span class="spot-en">${escapeHtml(cellText(item.english))}</span></div>${note}</div>
         </li>`;
       }).join('');
 

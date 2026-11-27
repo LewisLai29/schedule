@@ -16,12 +16,17 @@
       return /^https?:\/\//i.test(value) ? value : '';
     }
 
+    function mapCellUrl(cell) {
+      return [cell?.mapUrl, cellUrl(cell), cellText(cell)].find((url) => typeof url === 'string'
+        && /^https:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps(?:\/|\?)|(?:www\.|maps\.)?google\.(?:com|co\.jp|com\.tw)\/(?:maps(?:\/|\?)|\?))/i.test(url)) || '';
+    }
+
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (character) => ENTITIES[character]);
     }
 
-    function linkMarkup(cell, label) {
-      const text = label ?? cellText(cell);
+    function linkMarkup(cell) {
+      const text = cellText(cell);
       if (!text) return '';
 
       const url = cellUrl(cell);
@@ -49,7 +54,7 @@
     }
 
     function renderHotels(rows) {
-      const names = [];
+      const hotels = [];
       const seen = new Set();
       const isHeading = (text) => /^(hotel|hotels|name|hotel name|住宿|飯店|旅館|名稱|飯店名稱|住宿名稱)$/i.test(text);
       rows.forEach((row) => {
@@ -59,10 +64,16 @@
         const key = name.toLowerCase().replace(/\s+/g, ' ');
         if (!name || isHeading(name) || seen.has(key)) return;
         seen.add(key);
-        names.push(name);
+        const url = [row?.[1], row?.[0]].map((cell) =>
+          cellUrl({ url: cell?.mapUrl }) || cellUrl(cell) || cellUrl({ url: cellText(cell) })
+        ).find(Boolean);
+        hotels.push({ name, url });
       });
-      const chip = document.getElementById('trip-hotels');
-      if (chip) chip.textContent = `住宿：${names.length ? names.join('、') : '尚未填寫'}`;
+      const list = document.getElementById('trip-hotels');
+      if (list) list.innerHTML = hotels.length
+        ? `<ul>${hotels.map(({ name, url }) => `<li>${linkMarkup({ text: name, url })}</li>`).join('')}</ul>`
+        : '<p>尚未填寫住宿。</p>';
+      return hotels;
     }
 
     function renderTripSchedule(data) {
@@ -78,9 +89,10 @@
     }
 
     function renderTripDetails(data) {
-      renderHotels(data.hotel || []);
+      const hotels = renderHotels(data.hotel || []);
       renderSpotSheets(data);
       renderFood(data.food || []);
+      return hotels;
     }
 
     function renderTripMaps(data) {

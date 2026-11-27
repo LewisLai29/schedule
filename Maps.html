@@ -32,20 +32,17 @@
       ]));
       const parsedUrls = new Map();
       const isHeading = (name) => /^(名稱|餐廳|餐廳名稱|店名|住宿|飯店|旅館|飯店名稱|住宿名稱|name|restaurant|hotel|hotels|hotel name)$/i.test(name);
-      const mapUrl = (cell) => [cell?.mapUrl || '', cellUrl(cell), cellText(cell)].find((url) =>
-        /^https:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps(?:\/|\?)|(?:www\.|maps\.)?google\.(?:com|co\.jp|com\.tw)\/(?:maps(?:\/|\?)|\?))/i.test(url)
-      ) || '';
-      function fromRows(rows, source, isSpot) {
+      function fromRows(rows, isSpot) {
         const index = new Map();
         rows.forEach((row) => {
           const name = cellText(row[0]) || (!isSpot ? cellText(row[1]) : '');
           if (!name || isHeading(name)) return;
           // A spot row containing only its first column is a group heading.
-          if (isSpot && !cellText(row[1]) && !mapUrl(row[0]) && !mapUrl(row[1]) && !cellUrl(row[0]) && !cellUrl(row[1]) && !cellText(row[2])) return;
-          const originalUrl = mapUrl(row[1]) || mapUrl(row[0]);
+          if (isSpot && !cellText(row[1]) && !mapCellUrl(row[0]) && !mapCellUrl(row[1]) && !cellUrl(row[0]) && !cellUrl(row[1]) && !cellText(row[2])) return;
+          const originalUrl = mapCellUrl(row[1]) || mapCellUrl(row[0]);
           const url = resolvedUrls.get(originalUrl) || originalUrl;
           if (!parsedUrls.has(url)) parsedUrls.set(url, mapRouteLocation(url));
-          const location = { name, source, url: originalUrl, resolvedUrl: url, endpoint: parsedUrls.get(url) };
+          const location = { name, url: originalUrl, endpoint: parsedUrls.get(url) };
           const alias = cellText(row[1]);
           [name, alias && !/^https?:\/\//i.test(alias) && !isHeading(alias) ? alias : ''].forEach((key) => {
             key = normalizeLocationName(key);
@@ -56,9 +53,9 @@
         });
         return index;
       }
-      const sources = (data.spotSheets || []).map((sheet) => fromRows(sheet.rows || [], sheet.name, true));
-      sources.push(fromRows(data.food || [], 'food', false));
-      sources.push(fromRows(data.hotel || [], 'hotel', false));
+      const sources = (data.spotSheets || []).map((sheet) => fromRows(sheet.rows || [], true));
+      sources.push(fromRows(data.food || [], false));
+      sources.push(fromRows(data.hotel || [], false));
       const index = new Map();
       sources.forEach((source) => source.forEach((location, key) => {
         const existing = index.get(key);
@@ -127,7 +124,6 @@
                 locations.forEach(function (resolved) {
                   window.TRIP_LOCATION_INDEX.forEach(function (location) {
                     if (location.url !== resolved.originalUrl) return;
-                    location.resolvedUrl = resolved.url;
                     location.endpoint = mapRouteLocation(resolved.url);
                   });
                 });
@@ -190,7 +186,9 @@
         document.querySelectorAll('.day-card').forEach(function (day) {
           var stops = [];
           day.querySelectorAll('.event').forEach(function (event) {
-            var name = getTripLocation(plainName(event.querySelector('.event-text')))?.name;
+            const text = plainName(event.querySelector('.event-text'));
+            const locationName = event.classList.contains('accommodation-event') ? scheduleAccommodationName(text) : text;
+            const name = getTripLocation(locationName)?.name;
             if (name) stops.push({ name: name, event: event });
           });
           var firstStop = stops.find(function (stop) {
@@ -224,7 +222,7 @@
             }
           });
           var accommodation = day.querySelector('.accommodation-event .event-text');
-          var accommodationName = accommodation ? plainName(accommodation) : '';
+          var accommodationName = accommodation ? scheduleAccommodationName(plainName(accommodation)) : '';
           previousAccommodation = getTripLocation(accommodationName)?.name || accommodationName;
         });
       }
@@ -241,7 +239,7 @@
               return node.nodeType === 3;
             }).map(function (node) { return node.textContent; }).join('').trim();
             if (isFood) name = plainName(place);
-            else if (!name) name = (place.querySelector('.spot-en')?.textContent || '').trim();
+            else name = place.dataset.spotName || name || (place.querySelector('.spot-en')?.textContent || '').trim();
             if (isFood && /^(名稱|餐廳|餐廳名稱|店名|name|restaurant)$/i.test(name)) return;
             if (!name) return;
             var panel = document.createElement('div');
@@ -257,11 +255,12 @@
             frame.dataset.mapSrc = 'https://www.google.com/maps?q=' + encodeURIComponent(name + ' 日本') + '&output=embed&hl=zh-TW';
             panel.appendChild(frame);
             var link = document.createElement('a');
-            link.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' 日本');
+            const linkedPlace = mapCellUrl({ mapUrl: place.dataset.mapUrl });
+            link.href = linkedPlace || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' 日本');
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.textContent = '在 Google Maps 開啟';
-            link.title = '在 Google Maps 搜尋：' + name;
+            link.title = '在 Google Maps ' + (linkedPlace ? '開啟：' : '搜尋：') + name;
             link.setAttribute('aria-label', link.title);
             panel.appendChild(link);
             var button = document.createElement('button');
