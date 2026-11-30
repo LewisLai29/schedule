@@ -23,6 +23,12 @@ const grid = { data: [{ rowData: [
 const schedule = context.gridRows_(grid, scheduleConfig);
 assert.equal(schedule[0][1].note, 'traffic 1');
 assert.equal(schedule[1][1].note, 'traffic 1');
+const scheduleChip = { chipRuns: [{ chip: { richLinkProperties: { uri: 'https://maps.app.goo.gl/schedule-stop' } } }] };
+const scheduleMapCells = context.gridRows_({
+  data: [{ startColumn: 7, rowData: [{ values: [scheduleChip] }] }],
+  merges: [{ startRowIndex: 0, endRowIndex: 1, startColumnIndex: 7, endColumnIndex: 9 }]
+}, { rowCount: 1, columnCount: 9, mapColumnCount: 9, expandMergedCells: true });
+assert.equal(scheduleMapCells[0][8].mapUrl, 'https://maps.app.goo.gl/schedule-stop');
 const traffic = context.gridRows_({ data: [{ rowData: [{ values: [
   { formattedValue: '中津川站 → 馬籠宿' },
   { userEnteredValue: { formulaValue: '=IMAGE("https://example.com/bus.png")' } },
@@ -140,6 +146,10 @@ for (const column of [1, 2, 3]) {
 const returnDay = run('scheduleCard(lodgingSchedule, 4, 4, 4)');
 assert.doesNotMatch(returnDay, /accommodation-event/);
 assert.match(returnDay, /22:15[\s\S]*landing/);
+assert.doesNotMatch(run('scheduleCard(lodgingSchedule, 1, 1, 4)'), /class="day-origin"/);
+assert.match(run('scheduleCard(lodgingSchedule, 3, 3, 4)'), /class="day-origin-name">山邊之宿<\/div>[\s\S]*?class="event"/);
+assert.match(returnDay, /class="day-origin-name">雲間小屋<\/div>/);
+assert.doesNotMatch(run('scheduleCard(lodgingSchedule, 5, 5, 5)'), /class="day-origin"/);
 
 // Every column after A is ordered information, including images beyond C.
 const native = { getContentUrl: () => 'https://example.com/photo-f.png',
@@ -208,6 +218,53 @@ const chipGroup = plain(run("parseSpotGroups([chipRow], '名古屋')"))[0];
 assert.equal(chipGroup.items[0].chipUrl, context.chipRow[0].mapUrl);
 assert.match(run("spotGroupMarkup(parseSpotGroups([chipRow], '名古屋')[0], '名古屋')"), /class="spot-name"[^>]+data-map-url=/);
 assert.equal(run("buildTripLocationIndex({spotSheets: [{name: '名古屋', rows: [chipRow]}]}).get('智慧方塊景點').endpoint.value"), 'Place');
+context.spotLocationPriority = {
+  spotSheets: [{ rows: [[
+    { text: '景點名稱甲', mapUrl: 'https://maps.app.goo.gl/spot-chip' },
+    { url: 'https://www.google.com/maps/search/?api=1&query=OtherLink' }
+  ]] }],
+  food: [[
+    { text: '景點名稱甲' },
+    { url: 'https://www.google.com/maps/search/?api=1&query=WrongCategory' }
+  ]]
+};
+assert.equal(run("buildTripLocationIndex(spotLocationPriority).get('景點名稱甲').url"), 'https://maps.app.goo.gl/spot-chip');
+assert.equal(run("routeUrl({ name: '無地圖景點' }, { name: '下一站', location: { endpoint: { value: 'Place' } } })"), null);
+const departure = 'https://www.google.com/maps/search/?api=1&query=Hotel';
+context.rowsFixture[2][1].mapUrl = departure;
+assert.match(run('scheduleCard(rowsFixture, 1, 1, 8, trafficFixture)'), /data-map-url="https:\/\/www\.google\.com\/maps\/search\/\?api=1&amp;query=Hotel"/);
+{
+  const shortUrl = 'https://maps.app.goo.gl/schedule-origin';
+  const attributes = new Map();
+  const handlers = new Map();
+  const link = {
+    classList: { contains: () => false },
+    querySelector: () => ({ textContent: '地圖導引' }),
+    setAttribute: (name, value) => attributes.set(name, value),
+    getAttribute: name => attributes.get(name),
+    hasAttribute: name => attributes.has(name),
+    removeAttribute: name => attributes.delete(name),
+    addEventListener: (name, handler) => handlers.set(name, handler),
+  };
+  context.scheduleRouteLink = link;
+  context.scheduleRouteOrigin = { name: '出發站', location: { url: shortUrl, endpoint: null } };
+  context.window.open = () => null;
+  context.google = { script: { run: {
+    withSuccessHandler(callback) { this.success = callback; return this; },
+    withFailureHandler() { return this; },
+    resolveMapLocations(urls) {
+      assert.deepEqual(plain(urls), [shortUrl]);
+      this.success([{ originalUrl: shortUrl, url: departure }]);
+    }
+  } } };
+  run("setRouteLink(scheduleRouteLink, scheduleRouteOrigin, { name: '抵達站', location: { endpoint: { value: 'Next' } } })");
+  handlers.get('click')({ preventDefault() {} });
+  assert.equal(new URL(link.href).searchParams.get('origin'), 'Hotel');
+  delete context.scheduleRouteLink;
+  delete context.scheduleRouteOrigin;
+  delete context.window.open;
+  delete context.google;
+}
 assert.equal(run("scheduleAccommodationName(' 住宿：Nagoya Hotel ')"), 'Nagoya Hotel');
 assert.equal(run("scheduleAccommodationName('check-in   Nagoya Hotel')"), 'Nagoya Hotel');
 

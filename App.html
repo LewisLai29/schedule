@@ -48,16 +48,20 @@
 
       google.script.run
         .withSuccessHandler(function (data) {
+          details = data;
           try {
             refreshTripDeckLodging(renderTripDetails(data));
             refreshTripDeck('spots');
             refreshTripDeck('food');
-            details = data;
             console.info('其他旅遊資料顯示耗時（毫秒）：', Math.round(performance.now() - startedAt));
           } catch (error) { showError(error, 'details'); }
           initializeMapsWhenReady();
         })
-        .withFailureHandler(function (error) { showError(error, 'details'); })
+        .withFailureHandler(function (error) {
+          details = { mapLocationError: '旅遊地圖資料讀取失敗。' };
+          showError(error, 'details');
+          initializeMapsWhenReady();
+        })
         .getTripDetails();
     }
 

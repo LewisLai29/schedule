@@ -46,6 +46,10 @@
     .day-title h3 { margin: 0; color: var(--navy); font-size: 1.15rem; }
     .tag { padding: 5px 9px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: .76rem; white-space: nowrap; }
     .events { display: grid; gap: 0; padding-top: 6px; }
+    .schedule-icon { flex: none; width: 17px; height: 17px; }
+    .day-origin { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 7px; margin-bottom: 12px; }
+    .day-origin > .schedule-icon { color: var(--blue); }
+    .day-origin-name { overflow-wrap: anywhere; }
     .event { --time-width: 54px; position: relative; display: grid; grid-template-columns: var(--time-width) minmax(0, 1fr); column-gap: 32px; row-gap: 8px; padding: 0 0 26px; }
     .event::before { content: ''; position: absolute; left: calc(var(--time-width) + 15px); top: 12px; bottom: -12px; width: 1px; background: var(--line); }
     .event::after { content: ''; position: absolute; left: calc(var(--time-width) + 12px); top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 4px #fff; }
@@ -59,7 +63,6 @@
     .accommodation-event { grid-template-columns: minmax(0, 1fr) auto; margin: 6px 0 2px; padding: 12px 14px; border: 1px solid #d5dfce; border-radius: 12px; background: #eef2e8; }
     .accommodation-event .event-text { grid-column: 1; grid-row: 1; }
     .accommodation-event .event-time { grid-column: 2; grid-row: 1; text-align: right; }
-    .accommodation-event .transit-route { grid-column: 1 / -1; }
     .accommodation-event .event-text { font-weight: 650; }
     .accommodation-event .event-text::before { content: '住宿'; display: inline-flex; align-items: center; margin-right: 8px; padding: 2px 7px; border-radius: 999px; background: #dce6d3; color: #466044; font-size: .72rem; font-weight: 700; vertical-align: middle; }
     .event-time { color: var(--blue); font-variant-numeric: tabular-nums; font-size: .9rem; font-weight: 650; line-height: 1.7; white-space: nowrap; }
@@ -71,9 +74,11 @@
     .transit-route[role="button"] { cursor: pointer; }
     .transit-route[aria-busy="true"] { cursor: progress; }
     .transit-route[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; border-color: var(--line); }
-    .day-arrival-route { display: flex; margin-bottom: 12px; }
-    .day-arrival-route .transit-route { margin-top: 0; }
+    .accommodation-event > .schedule-icon, .transit-route > .schedule-icon, .traffic-notes > summary > .schedule-icon { display: none; }
     .transit-route:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .accommodation-event:where(:has(> .transit-route)) { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; }
+    .accommodation-event:where(:has(> .transit-route)) > .event-time { grid-column: 3; }
+    .accommodation-event > .transit-route { grid-row: 1; margin-top: 0; }
     .map-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; margin: 0 0 0 auto; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--blue); cursor: pointer; white-space: nowrap; }
     .map-toggle:hover { background: var(--sky); }
     .map-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
@@ -89,7 +94,7 @@
     .schedule-traffic:first-child::before { top: 0; }
     .schedule-traffic:has(+ .accommodation-event)::before { bottom: 0; }
     .traffic-heading { display: flex; align-items: start; gap: 8px; min-width: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
-    .traffic-icon { flex: none; width: 20px; height: 20px; margin-top: 4px; color: var(--blue); }
+    .traffic-heading > .schedule-icon { margin-top: 4px; color: var(--blue); }
     .traffic-actions { position: relative; min-width: 0; margin-top: 4px; }
     .traffic-map-slot { position: absolute; top: 0; left: 0; width: min(calc(50% - 4px), 142px); }
     .traffic-notes > summary { display: flex; align-items: center; justify-content: start; gap: 8px; width: fit-content; max-width: 50%; min-height: 44px; margin-left: min(50%, 150px); padding: 8px 0; color: var(--blue); font-size: 14px; cursor: pointer; list-style: none; }

@@ -1,4 +1,17 @@
   <script>
+    const scheduleIcons = {
+      route: '<circle cx="6" cy="18" r="2"/><path d="M9 18h7.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="4" r="2"/>',
+      map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',
+      notes: '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4m3-8h6m-6 4h6m-6 4h4"/>',
+      departure: '<path d="M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6m-2-8h12m-4-4 4 4-4 4"/>',
+      bed: '<path d="M3 18V6m18 12v-5a3 3 0 0 0-3-3h-7v5M3 15h18"/><circle cx="7" cy="12" r="1.5"/>'
+    };
+
+    function scheduleIcon(name, label = '') {
+      const accessibility = label ? `role="img" aria-label="${escapeHtml(label)}"` : 'aria-hidden="true"';
+      return `<svg class="schedule-icon" ${accessibility} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${scheduleIcons[name]}</svg>`;
+    }
+
     function trafficNoteMarkup(note, rows) {
       const normalize = (value) => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
       const references = String(note || '').split(/\r?\n/).map(normalize).filter(Boolean);
@@ -25,9 +38,9 @@
           return body ? `<div class="traffic-supplement">${body}</div>` : '';
         }).join('');
         return `<div class="schedule-traffic">
-          <div class="traffic-heading"><svg class="traffic-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 8h14M5 14h14M8 19v2m8-2v2M8 5h8"/><circle cx="8" cy="16.5" r=".6"/><circle cx="16" cy="16.5" r=".6"/></svg><span>${escapeHtml(title)}</span></div>
+          <div class="traffic-heading">${scheduleIcon('route')}<span>${escapeHtml(title)}</span></div>
           <div class="traffic-actions"><span class="traffic-map-slot"></span>
-          <details class="traffic-notes"><summary>交通筆記</summary>
+          <details class="traffic-notes"><summary title="交通筆記">${scheduleIcon('notes')}<span>交通筆記</span></summary>
           <div class="traffic-body">
             ${information || '<p class="traffic-empty">尚未填寫照片或交通補充。</p>'}
           </div>
@@ -69,8 +82,10 @@
         time: match ? formatTime(`${match[1]}:${match[2]}`) : route ? '' : fallbackTime,
         text: route ? `${route[1]} → ${route[2]}` : text,
         isJourney: Boolean(route && !match),
+        isFlightMovement: Boolean(route) || /^(?:landing|take[ -]?off|arrival|departure|起飛|降落|抵達|[A-Z]{2,3}\s*\d{2,5})$/i.test(text),
         note: cell?.note || '',
-        url: cellUrl(cell)
+        url: cellUrl(cell),
+        mapUrl: mapCellUrl(cell)
       };
     }
 
@@ -94,21 +109,14 @@
     }
 
     function isFlightEvent(event) {
-      return event?.isJourney || /^(?:landing|take[ -]?off|arrival|departure|起飛|降落|抵達|[A-Z]{2,3}\s*\d{2,5})$/i.test(event?.text || '')
-        || /(?:機場|空港|\bairport)$/i.test(event?.text || '');
+      return event?.isFlightMovement || /(?:機場|空港|\bairport)$/i.test(event?.text || '');
     }
 
-    function scheduleCard(rows, column, index, totalColumns, traffic = []) {
-      const dateCell = rows[0]?.[column];
-      const placeCell = rows[1]?.[column];
-      const date = parseDate(cellText(dateCell));
-      // Compare the full date using the visitor's device timezone.
-      const dateParts = cellText(dateCell).match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
-      const today = new Date();
-      const isToday = dateParts && Number(dateParts[1]) === today.getFullYear()
-        && Number(dateParts[2]) === today.getMonth() + 1
-        && Number(dateParts[3]) === today.getDate();
-      const place = cellText(placeCell);
+    function scheduleMapAttribute(event) {
+      return event.mapUrl ? ` data-map-url="${escapeHtml(event.mapUrl)}"` : '';
+    }
+
+    function readScheduleEvents(rows, column) {
       const events = [];
 
       for (let rowIndex = 2; rowIndex < rows.length; rowIndex += 1) {
@@ -119,24 +127,44 @@
         const startTime = formatTime(cellText(rows[rowIndex]?.[0]));
         events.push(splitEvent(cell, startTime));
       }
+      return events;
+    }
 
-      // The last entry in each day column is the lodging entry, unless it is a flight.
+    function scheduleLodgingEvent(events) {
       const lastEvent = events.at(-1);
-      const accommodation = isFlightEvent(lastEvent) ? null : lastEvent;
+      return isFlightEvent(lastEvent) ? null : lastEvent;
+    }
+
+    function scheduleCard(rows, column, index, totalColumns, traffic = []) {
+      const dateCell = rows[0]?.[column];
+      const date = parseDate(cellText(dateCell));
+      // Compare the full date using the visitor's device timezone.
+      const dateParts = cellText(dateCell).match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+      const today = new Date();
+      const isToday = dateParts && Number(dateParts[1]) === today.getFullYear()
+        && Number(dateParts[2]) === today.getMonth() + 1
+        && Number(dateParts[3]) === today.getDate();
+      const place = cellText(rows[1]?.[column]);
+      const events = readScheduleEvents(rows, column);
+      const accommodation = scheduleLodgingEvent(events);
+      const origin = column > 1 ? scheduleLodgingEvent(readScheduleEvents(rows, column - 1)) : null;
       const displayEvents = events.map((event) => ({ ...event, isAccommodation: event === accommodation }));
       const isFlightDay = displayEvents.some((event) => isFlightEvent(event) || /IT714|IT715|TPE|OKJ|機場|起飛|降落/.test(event.text));
       const title = index === 1 ? '抵達日本' : index === 8 ? '回程' : (place || '彈性安排');
-      const label = place || (index === 1 ? '旅程起點' : index === totalColumns ? '踏上歸途' : '自由探索');
+      const label = place || (index === 1 ? '起點' : index === totalColumns ? '踏上歸途' : '自由探索');
       const tag = isFlightDay ? '航班日' : displayEvents.length ? '行程' : '待補';
 
-      const eventMarkup = displayEvents.length
-        ? `<div class="events">${displayEvents.map((event) => `
+      const originMarkup = origin ? `<div class="day-origin"${scheduleMapAttribute(origin)}>
+        ${scheduleIcon('departure', '出發 · 前一晚住宿')}
+        <div class="day-origin-name">${linkMarkup({ text: scheduleAccommodationName(origin.text), url: origin.url })}</div>
+      </div>` : '';
+      const eventMarkup = displayEvents.map((event) => `
             ${trafficNoteMarkup(event.note, traffic)}
-            <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}">
+            <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}"${scheduleMapAttribute(event)}${event.isFlightMovement ? ' data-flight-movement' : ''}>
               <div class="event-time">${escapeHtml(event.time)}</div>
-              <div class="event-text">${event.isJourney ? '<span class="journey-icon" aria-hidden="true">✈</span>' : ''}${linkMarkup({ text: event.text, url: event.url })}</div>
-            </div>`).join('')}</div>`
-        : '<div class="empty-day">這一天還留著空白，給旅途一點隨興的空間。</div>';
+              <div class="event-text">${event.isJourney ? '<span class="journey-icon" aria-hidden="true">✈</span>' : ''}${linkMarkup({ text: event.isAccommodation ? scheduleAccommodationName(event.text) : event.text, url: event.url })}</div>
+              ${event.isAccommodation ? scheduleIcon('bed', '當晚住宿') : ''}
+            </div>`).join('');
 
       return `<details class="day-card" id="trip-day-${index}"${isToday ? ' data-today="true" open' : ''}>
         <summary class="day-label">
@@ -145,8 +173,9 @@
           <div class="day-place">${escapeHtml(label)}</div>
         </summary>
         <div class="day-body">
-          <div class="day-title"><h3>${escapeHtml(title)}</h3><span class="tag">${escapeHtml(tag)}</span></div>
-          ${eventMarkup}
+          <div class="day-title"><h3>${escapeHtml(title)}</h3><span class="tag${tag === '行程' ? ' day-itinerary-tag' : ''}">${escapeHtml(tag)}</span></div>
+          ${originMarkup || eventMarkup ? `<div class="events">${originMarkup}${eventMarkup}</div>` : ''}
+          ${eventMarkup ? '' : '<div class="empty-day">這一天還留著空白，給旅途一點隨興的空間。</div>'}
         </div>
       </details>`;
     }

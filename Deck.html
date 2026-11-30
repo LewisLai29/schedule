@@ -125,8 +125,6 @@
       deck.dialog.classList.toggle('deck-single-day', !all);
       deck.items.forEach(({ node }) => { node.open = all || node === item?.node; });
       deck.dialog.querySelector('.deck-dialog-date').textContent = all ? '' : item.date;
-      deck.detailStay.hidden = all;
-      if (!all) renderTripDeckLodging(deck);
     }
     deck.dialog.classList.toggle('deck-flip-dialog', !all);
     deck.dialog.querySelector('[data-close-dialog]').setAttribute('aria-label', all ? '關閉' : '翻回卡面');
@@ -169,7 +167,7 @@
     count.setAttribute('aria-label', `第 ${deck.selected + 1} 張，共 ${deck.items.length} 張`);
     deck.arrows[0].disabled = deck.selected === 0;
     deck.arrows[1].disabled = deck.selected === deck.items.length - 1;
-    Array.from(deck.picker.children).forEach((button, index) => {
+    deck.pickerButtons.forEach((button, index) => {
       button.setAttribute('aria-pressed', String(index === deck.selected));
     });
     if (deck.key === 'schedule') renderTripDeckLodging(deck);
@@ -181,7 +179,6 @@
     const hotel = item.hotel;
     const text = hotel || (tripHotels ? '當日住宿未確認' : '正在確認…');
     deck.stay.querySelector('strong').textContent = text;
-    deck.detailStay.querySelector('strong').textContent = text;
     deck.stay.querySelector('button').hidden = Boolean(hotel) || !tripHotels?.length;
   }
 
@@ -232,6 +229,20 @@
     }).catch(() => {});
   }
 
+  function revealTripDeckPickerSelection(deck) {
+    const button = deck.pickerButtons[deck.selected];
+    if (!button) return;
+    const { picker } = deck;
+    const box = picker.getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    if (target.left < box.left || target.right > box.right) {
+      picker.scrollLeft += target.left - box.left - (picker.clientWidth - target.width) / 2;
+    }
+    if (deck.key !== 'schedule' && (target.top < box.top || target.bottom > box.bottom)) {
+      picker.scrollTop += target.top - box.top - (picker.clientHeight - target.height) / 2;
+    }
+  }
+
   function selectTripDeckCard(deck, index, animate = true) {
     if (index < 0 || index >= deck.items.length || index === deck.selected) return;
     clearTripCardShuffle(deck);
@@ -245,14 +256,7 @@
     deck.selected = index;
     renderTripDeckCard(deck);
 
-    const box = deck.picker.getBoundingClientRect();
-    const target = deck.picker.children[index].getBoundingClientRect();
-    if (target.left < box.left || target.right > box.right) {
-      deck.picker.scrollLeft += target.left - box.left - (box.width - target.width) / 2;
-    }
-    if (target.top < box.top || target.bottom > box.bottom) {
-      deck.picker.scrollTop += target.top - box.top - (box.height - target.height) / 2;
-    }
+    revealTripDeckPickerSelection(deck);
     if (outgoing) playTripCardShuffle(deck, outgoing, direction);
   }
 
@@ -290,7 +294,7 @@
     const card = panel.querySelector('.deck-card');
     const picker = index.querySelector('.deck-picker');
     const arrows = Array.from(panel.querySelectorAll('[data-step]'));
-    const deck = { key, title, source, dialog, panel, index, card, picker, arrows, items: [], nodes: [], selected: 0 };
+    const deck = { key, title, source, dialog, panel, index, card, picker, arrows, items: [], nodes: [], pickerButtons: [], selected: 0 };
     panel.id = key;
     index.id = `index-${key}`;
     panel.querySelector('h2').textContent = title;
@@ -308,9 +312,19 @@
     }));
     if (key === 'schedule') {
       picker.classList.add('deck-date-picker');
+      const month = document.createElement('span');
+      month.className = 'deck-route-month';
+      month.hidden = true;
+      index.querySelector('h2').after(month);
+      deck.month = month;
       const stay = document.createElement('div');
       stay.className = 'deck-stay';
-      stay.innerHTML = '<small>今晚住宿</small><strong aria-live="polite">正在確認…</strong><button type="button" class="deck-text-button deck-stay-lookup" aria-haspopup="dialog" hidden>查看旅程住宿</button>';
+      stay.innerHTML = `
+        <span class="deck-stay-icon" role="img" aria-label="當晚住宿">
+          ${scheduleIcon('bed')}
+        </span>
+        <strong aria-live="polite">正在確認…</strong>
+        <button type="button" class="deck-text-button deck-stay-lookup" aria-haspopup="dialog" hidden>查看旅程住宿</button>`;
       stay.querySelector('button').addEventListener('click', () => {
         const info = document.getElementById('trip-info');
         openTripDialog(info);
@@ -318,9 +332,8 @@
         const head = info.querySelector('.deck-dialog-head');
         info.scrollTop += Math.max(0, lodging.getBoundingClientRect().top - head.getBoundingClientRect().bottom);
       });
-      index.insertBefore(stay, picker);
+      picker.after(stay);
       deck.stay = stay;
-      deck.detailStay = dialog.querySelector('.deck-dialog-stay');
     }
     attachTripCardGestures(deck);
     deckStage.append(panel);
@@ -340,6 +353,37 @@
     return variants[used % variants.length];
   }
 
+  function groupTripDates(items, buttons, sharedMonth) {
+    const groups = [];
+    let dates;
+    items.forEach(({ place, pickerMonth }, index) => {
+      const previous = items[index - 1];
+      const startsMonth = pickerMonth !== previous?.pickerMonth;
+      if (startsMonth || place !== previous?.place) {
+        const group = document.createElement('div');
+        group.className = 'deck-city';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', place);
+        const label = document.createElement('span');
+        label.className = 'deck-city-label';
+        label.textContent = place;
+        if (!sharedMonth && startsMonth && pickerMonth) {
+          const month = document.createElement('span');
+          month.className = 'deck-route-month';
+          month.textContent = pickerMonth;
+          label.prepend(month);
+        }
+        dates = document.createElement('div');
+        dates.className = 'deck-city-dates';
+        group.append(label, dates);
+        groups.push(group);
+      }
+      dates.append(buttons[index]);
+      dates.parentElement.style.setProperty('--deck-city-days', dates.childElementCount);
+    });
+    return groups;
+  }
+
   function refreshTripDeck(key) {
     const deck = tripDecks.get(key);
     const text = (node, selector) => node.querySelector(selector)?.textContent.trim() || '';
@@ -350,12 +394,18 @@
         const date = node.querySelector('.day-date');
         const weekday = text(node, '.day-weekday');
         const monthDay = (date.firstChild?.textContent || '').trim();
+        const [, month, day] = monthDay.match(/^(?:\d{4}\/)?(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])$/) || [];
+        const today = node.dataset.today === 'true';
         const place = text(node, '.day-place');
         const flight = text(node, '.day-title .tag') === '航班日';
         const hotel = scheduleAccommodationName(text(node, '.accommodation-event .event-text'));
         return {
           node, title: text(node, '.day-title h3'), place, date: [monthDay, weekday].filter(Boolean).join(' '),
-          label: text(node, '.day-number'), picker: monthDay || `第 ${index + 1} 天`, pickerNote: node.dataset.today ? '今天' : place,
+          label: text(node, '.day-number'),
+          picker: day ? String(Number(day)) : monthDay || `第 ${index + 1} 天`,
+          pickerMonth: month ? `${Number(month)} 月` : '',
+          pickerName: day ? [`${Number(month)} 月 ${Number(day)} 日`, weekday, today ? '今天' : ''].filter(Boolean).join(' ') : '',
+          pickerNote: today ? '今天' : '',
           caption: `${node.querySelectorAll('.event:not(.accommodation-event)').length} 站行程`,
           hotel,
           art: index === 0 ? 'winter' : flight ? 'flight' : 'scenery',
@@ -388,7 +438,7 @@
     status.className = 'deck-status callout';
     status.textContent = deck.nodes.length ? '可從下方查看原始清單。' : deck.source.textContent.trim() || '目前沒有資料。';
     index.hidden = !deck.nodes.length;
-    picker.replaceChildren(...items.map((item, i) => {
+    deck.pickerButtons = items.map((item, i) => {
       const button = document.createElement('button');
       button.type = 'button';
       const label = document.createElement('strong');
@@ -399,13 +449,22 @@
         note.textContent = item.pickerNote;
         button.append(note);
       }
+      if (item.pickerName) button.setAttribute('aria-label', item.pickerName);
       button.addEventListener('click', () => selectTripDeckCard(deck, i));
       return button;
-    }));
+    });
+    if (key === 'schedule') {
+      const months = new Set(items.map(item => item.pickerMonth));
+      const sharedMonth = months.size === 1 ? items[0].pickerMonth : '';
+      deck.month.textContent = sharedMonth;
+      deck.month.hidden = !sharedMonth;
+      picker.replaceChildren(...groupTripDates(items, deck.pickerButtons, sharedMonth));
+    } else {
+      picker.replaceChildren(...deck.pickerButtons);
+    }
     renderTripDeckCard(deck);
     if (key === 'schedule') {
-      const current = picker.children[deck.selected];
-      if (current) picker.scrollLeft = current.offsetLeft - picker.offsetLeft;
+      revealTripDeckPickerSelection(deck);
       const hashDay = document.getElementById(tripNavigation.route);
       const selected = items.findIndex(({ node }) => node === hashDay);
       if (selected >= 0) {

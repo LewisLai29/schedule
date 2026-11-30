@@ -1,7 +1,7 @@
 const SPREADSHEET_ID = '1VNJX4mWQhhdLI-dv_yp7yoomvDIGOkFdt1Irnkr4Iy0';
 
 const SOURCE_RANGES = {
-  schedule: { sheetName: 'schedule', range: 'A1:K100', rowCount: 100, columnCount: 11, expandMergedCells: true, readNotes: true },
+  schedule: { sheetName: 'schedule', range: 'A1:K100', rowCount: 100, columnCount: 11, mapColumnCount: 9, expandMergedCells: true, readNotes: true },
   food: { sheetName: 'food', range: 'A1:K100', rowCount: 100, columnCount: 11 },
 };
 
@@ -62,6 +62,12 @@ function getScheduleData() {
   } catch (error) {
     console.warn('行程批次讀取未啟用，改用相容讀取：', error.message || String(error));
     schedule = readRichRange_(SpreadsheetApp.openById(SPREADSHEET_ID), SOURCE_RANGES.schedule);
+    try {
+      const { sheetName, mapColumnCount } = SOURCE_RANGES.schedule;
+      readMapChipUrls_([{ name: sheetName, rows: schedule, columnCount: mapColumnCount }]);
+    } catch (mapError) {
+      console.warn('行程地圖智慧方塊讀取失敗：', mapError.message || String(mapError));
+    }
     console.info('schedule: compatibility reader', Date.now() - startedAt);
   }
   return {
@@ -347,7 +353,7 @@ function readMapChipUrls_(mapSheets) {
   const byName = new Map(sheets.map((sheet) => [sheet.name.trim(), sheet.rows]));
   const response = Sheets.Spreadsheets.get(SPREADSHEET_ID, {
     ranges: sheets.map((sheet) => "'" + sheet.name.replace(/'/g, "''") + "'!A1:"
-      + (sheet.columnCount === 3 ? 'C' : 'B') + sheet.rows.length),
+      + String.fromCharCode(64 + sheet.columnCount) + sheet.rows.length),
     fields: 'sheets(properties(title),data(startRow,startColumn,rowData(values(chipRuns(chip(richLinkProperties(uri)))))))',
   });
   (response.sheets || []).forEach((sheet) => {
@@ -363,6 +369,11 @@ function readMapChipUrls_(mapSheets) {
         });
       });
     });
+    rows.forEach(row => row.forEach(cell => {
+      if (cell.mergeStartColumn === undefined) return;
+      const mapUrl = rows[cell.mergeStartRow]?.[cell.mergeStartColumn]?.mapUrl;
+      if (mapUrl) cell.mapUrl = mapUrl;
+    }));
   });
 }
 
@@ -518,6 +529,7 @@ function readRichRange_(spreadsheet, config, sheet = spreadsheet.getSheetByName(
             url: mergedUrl,
             mergeStartRow: firstRow,
             mergeEndRow: lastRow,
+            mergeStartColumn: firstColumn,
             ...(config.readNotes ? { note: sourceRow >= 0 && sourceColumn >= 0
               ? notes[sourceRow]?.[sourceColumn] || '' : mergedRange.getCell(1, 1).getNote() } : {}),
           });
