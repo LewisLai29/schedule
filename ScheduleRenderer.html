@@ -2,6 +2,7 @@
     const scheduleIcons = {
       route: '<circle cx="6" cy="18" r="2"/><path d="M9 18h7.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="4" r="2"/>',
       map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',
+      pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
       notes: '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4m3-8h6m-6 4h6m-6 4h4"/>',
       departure: '<path d="M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6m-2-8h12m-4-4 4 4-4 4"/>',
       bed: '<path d="M3 18V6m18 12v-5a3 3 0 0 0-3-3h-7v5M3 15h18"/><circle cx="7" cy="12" r="1.5"/>'
@@ -171,6 +172,7 @@
           <div class="day-number">DAY ${String(index).padStart(2, '0')}</div>
           <div class="day-date">${escapeHtml(date.monthDay)}${date.weekday ? `<span class="day-weekday">週${escapeHtml(date.weekday)}</span>` : ''}</div>
           <div class="day-place">${escapeHtml(label)}</div>
+          <span class="day-summary-title">${escapeHtml(title)}</span>
         </summary>
         <div class="day-body">
           <div class="day-title"><h3>${escapeHtml(title)}</h3><span class="tag${tag === '行程' ? ' day-itinerary-tag' : ''}">${escapeHtml(tag)}</span></div>

@@ -79,9 +79,12 @@
     .accommodation-event:where(:has(> .transit-route)) { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; }
     .accommodation-event:where(:has(> .transit-route)) > .event-time { grid-column: 3; }
     .accommodation-event > .transit-route { grid-row: 1; margin-top: 0; }
-    .map-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; margin: 0 0 0 auto; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--blue); cursor: pointer; white-space: nowrap; }
-    .map-toggle:hover { background: var(--sky); }
-    .map-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .map-toggle {
+      display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-inline-start: auto;
+      padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--blue); cursor: pointer;
+    }
+    .map-toggle:hover, .map-toggle[aria-expanded="true"] { background: var(--sky); }
+    .map-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: -3px; }
     .event-map iframe { display: block; width: 100%; height: 220px; border: 1px solid var(--line); border-radius: 12px; background: var(--sky); }
     .event-map a { display: inline-block; margin-top: 5px; color: var(--blue); font-size: .8rem; }
     .event-text a, .note-card a { color: var(--blue); text-decoration: none; border-bottom: 1px dashed rgba(47,111,145,.45); }
@@ -206,7 +209,6 @@
     .spot-sheet { padding: 30px; background: var(--paper); box-shadow: none; border-top: 3px solid #a3b59c; }
     .spot-sheet-title { font-family: "Noto Serif TC", "PMingLiU", serif; font-weight: 600; }
     .spot-list li { padding-top: 8px; padding-bottom: 17px; }
-    .map-toggle { min-height: 44px; padding: 7px 13px; font-size: 12px; border-radius: 4px; }
     .transit-route { min-height: 44px; display: inline-flex; align-items: center; }
     .food-table { gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
     .food-row { padding: 23px 26px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
@@ -234,7 +236,6 @@
       .spot-sheet-header { gap: 10px; }
       .spot-sheet-title { font-size: 19px; }
       .spot-list li.has-map { gap: 10px; }
-      .map-toggle { padding: 6px 9px; font-size: 11px; }
       .food-row { padding: 19px 16px; }
       .fact { grid-template-columns: 1fr; gap: 2px; }
     }
@@ -247,7 +248,6 @@
       .day-card .day-place { font-size: 13px; }
       .event { font-size: 16px; overflow-wrap: anywhere; }
       .event-time { font-size: 15px; }
-      .map-toggle { min-height: 44px; font-size: 14px; padding: 8px 12px; }
       .transit-route { min-height: 44px; font-size: 14px; }
       .spot-note, .spot-en, .spot-count, .spot-gallery-hint { font-size: 14px; }
       .spot-list li.has-map, .food-row.has-map { column-gap: 10px; }

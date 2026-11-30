@@ -8,7 +8,6 @@
         document.getElementById('spot-groups').innerHTML = markup;
         document.getElementById('food-content').innerHTML = markup;
         document.getElementById('trip-hotels').textContent = '住宿：讀取失敗';
-        refreshTripDeckLodging([]);
         showDeckError('spots', message);
         showDeckError('food', message);
       } else {
@@ -50,7 +49,7 @@
         .withSuccessHandler(function (data) {
           details = data;
           try {
-            refreshTripDeckLodging(renderTripDetails(data));
+            renderTripDetails(data);
             refreshTripDeck('spots');
             refreshTripDeck('food');
             console.info('其他旅遊資料顯示耗時（毫秒）：', Math.round(performance.now() - startedAt));

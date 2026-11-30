@@ -27,7 +27,7 @@
     </div>
   </main>
   <footer class="deck-footer">
-    <div class="deck-shell"><span>最後更新：<span id="updated-at">讀取中…</span></span><a href="#schedule" target="_self">回到行程</a></div>
+    <div class="deck-shell"><span>最後更新：<span id="updated-at">讀取中…</span></span></div>
   </footer>
   <nav class="deck-nav" aria-label="旅程導覽">
     <div class="deck-shell">
@@ -50,6 +50,7 @@
       <div class="deck-arena" hidden>
         <button type="button" class="deck-arrow" data-step="-1" aria-label="上一張"></button>
         <div class="deck-stack">
+          <span class="deck-back-frog" aria-hidden="true"></span>
           <button type="button" class="deck-card" aria-haspopup="dialog">
             <span class="deck-card-top"><strong></strong><span></span></span>
             <span class="deck-art" aria-hidden="true"><span class="deck-art-mark"></span></span>
@@ -69,7 +70,7 @@
   <div hidden><?!= include_('WinterArt'); ?></div>
   <dialog id="day-dialog" class="deck-dialog" aria-labelledby="day-dialog-title">
     <div class="deck-dialog-surface">
-      <div class="deck-dialog-head"><div><p class="deck-dialog-date"></p><h2 id="day-dialog-title">每日行程</h2></div><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+      <div class="deck-dialog-head"><div><p class="deck-dialog-date"></p><h2 id="day-dialog-title">每日行程</h2><p class="deck-dialog-range"></p></div><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
       <div class="deck-dialog-body">
         <div id="schedule-grid" class="schedule-grid"></div>
       </div>
@@ -77,7 +78,7 @@
   </dialog>
   <dialog id="spot-dialog" class="deck-dialog" aria-labelledby="spot-dialog-title">
     <div class="deck-dialog-surface">
-      <div class="deck-dialog-head"><h2 id="spot-dialog-title">景點收藏</h2><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
+      <div class="deck-dialog-head"><div><h2 id="spot-dialog-title">景點收藏</h2><p class="deck-dialog-range"></p></div><button type="button" data-close-dialog aria-label="關閉" autofocus>×</button></div>
       <div id="spot-groups" class="spot-groups deck-dialog-body"></div>
     </div>
   </dialog>

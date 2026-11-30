@@ -269,7 +269,9 @@
             button.setAttribute('data-trip-map', 'true');
             button.setAttribute('aria-controls', panel.id);
             button.setAttribute('aria-expanded', 'false');
-            button.textContent = '顯示地圖';
+            button.innerHTML = scheduleIcon('pin');
+            button.title = '顯示地圖：' + name;
+            button.setAttribute('aria-label', button.title);
             var expanded = false;
             var animation = null;
             button.addEventListener('click', function () {
@@ -282,7 +284,8 @@
                 animation.cancel();
                 animation = null;
               }
-              button.textContent = expanded ? '隱藏地圖' : '顯示地圖';
+              button.title = (expanded ? '隱藏地圖：' : '顯示地圖：') + name;
+              button.setAttribute('aria-label', button.title);
               button.setAttribute('aria-expanded', String(expanded));
               panel.inert = !expanded;
               if (expanded && frame.dataset.mapSrc) {

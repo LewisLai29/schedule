@@ -80,14 +80,15 @@
             const title = spotSheetTitle(sheet.name);
             const count = groups.reduce((total, group) => total + group.items.filter((item) => !item.isLink).length, 0);
             const details = spotInfoMarkup(parseSpotDetails(sheet.rows || []));
-            return `<section class="spot-sheet">
+            return `<details class="spot-sheet" open>
+              <summary class="spot-sheet-summary"><strong>${escapeHtml(title)}</strong><span>${count} 個景點</span></summary>
               <header class="spot-sheet-header"><h3 class="spot-sheet-title">${escapeHtml(title)}</h3><span class="spot-count">${count} 個景點</span></header>
               ${spotGalleryMarkup(sheet, sheetIndex, title)}
               <div class="spot-sheet-groups">${groups.length
                 ? groups.map((group) => spotGroupMarkup(group, title)).join('')
                 : '<p class="empty-day">目前尚未填寫景點。</p>'}</div>
               ${details}
-            </section>`;
+            </details>`;
           }).join('')
         : '<div class="loading">目前沒有景點資料。</div>';
       enableSpotGalleries();
