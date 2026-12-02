@@ -297,6 +297,37 @@ assert.equal(cacheCalls, 0);
 assert.equal(typeof context.testRead, 'undefined');
 assert.equal(typeof context.testReadPerformance, 'undefined');
 
+// Dynamic schedule column detection and trailing side-notes support (4, 8, and 12 days).
+{
+  const ids = new Map(['trip-dates', 'schedule-grid', 'schedule-notes'].map((id) => [id, { textContent: '', innerHTML: '' }]));
+  context.document = {
+    getElementById: (id) => ids.get(id),
+    querySelectorAll: () => [],
+  };
+  for (const days of [4, 8, 12]) {
+    const header = [{ text: '時間' }];
+    const places = [{ text: '地點' }];
+    const morning = [{ text: '09:00' }];
+    for (let d = 1; d <= days; d += 1) {
+      header.push({ text: `2026/05/${String(d).padStart(2, '0')}(五)` });
+      places.push({ text: `城市${d}` });
+      morning.push({ text: d === days ? '18:00 返程航班' : `行程${d}` });
+    }
+    header.push({ text: '' });
+    places.push({ text: '自由備忘' });
+    morning.push({ text: '備選景點' });
+    context.dynamicRowsFixture = [header, places, morning];
+    run('renderSchedule(dynamicRowsFixture, [])');
+    const grid = ids.get('schedule-grid').innerHTML;
+    assert.equal((grid.match(/class="day-card"/g) || []).length, days);
+    assert.ok(grid.includes(`DAY ${String(days).padStart(2, '0')}`));
+    assert.match(grid, /回程/);
+    assert.match(ids.get('schedule-notes').innerHTML, /自由備忘[\s\S]*備選景點/);
+  }
+  delete context.dynamicRowsFixture;
+  delete context.document;
+}
+
 for (const name of fs.readdirSync(root).filter((name) => name.endsWith('.html'))) {
   for (const match of read(name).matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(match[1], { filename: name });
 }

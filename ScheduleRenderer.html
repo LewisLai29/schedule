@@ -93,14 +93,23 @@
     function parseDate(value) {
       const raw = String(value ?? '').trim();
       const match = raw.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})\s*\(([^)]+)\)/);
+      if (match) {
+        const monthDay = `${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}`;
+        return {
+          monthDay,
+          weekday: match[4],
+          full: `${match[1]}/${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}（${match[4]}）`
+        };
+      }
 
-      if (!match) return { monthDay: raw, weekday: '', full: raw };
+      const simpleMatch = raw.match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+      if (!simpleMatch) return { monthDay: raw, weekday: '', full: raw };
 
-      const monthDay = `${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}`;
+      const monthDay = `${simpleMatch[2].padStart(2, '0')}/${simpleMatch[3].padStart(2, '0')}`;
       return {
         monthDay,
-        weekday: match[4],
-        full: `${match[1]}/${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}（${match[4]}）`
+        weekday: '',
+        full: `${simpleMatch[1]}/${simpleMatch[2].padStart(2, '0')}/${simpleMatch[3].padStart(2, '0')}`
       };
     }
 
@@ -110,7 +119,7 @@
     }
 
     function isFlightEvent(event) {
-      return event?.isFlightMovement || /(?:機場|空港|\bairport)$/i.test(event?.text || '');
+      return event?.isFlightMovement || /\b[A-Z]{2,3}\s*\d{2,5}\b|(?:機場|空港|\bairport)$/i.test(event?.text || '');
     }
 
     function scheduleMapAttribute(event) {
@@ -150,8 +159,8 @@
       const accommodation = scheduleLodgingEvent(events);
       const origin = column > 1 ? scheduleLodgingEvent(readScheduleEvents(rows, column - 1)) : null;
       const displayEvents = events.map((event) => ({ ...event, isAccommodation: event === accommodation }));
-      const isFlightDay = displayEvents.some((event) => isFlightEvent(event) || /IT714|IT715|TPE|OKJ|機場|起飛|降落/.test(event.text));
-      const title = index === 1 ? '抵達日本' : index === 8 ? '回程' : (place || '彈性安排');
+      const isFlightDay = displayEvents.some((event) => isFlightEvent(event) || /\b[A-Z]{2,3}\s*\d{2,5}\b|機場|空港|起飛|降落|航班|airport/i.test(event.text));
+      const title = index === 1 ? '抵達日本' : (totalColumns > 1 && index === totalColumns) ? '回程' : (place || '彈性安排');
       const label = place || (index === 1 ? '起點' : index === totalColumns ? '踏上歸途' : '自由探索');
       const tag = isFlightDay ? '航班日' : displayEvents.length ? '行程' : '待補';
 
@@ -182,21 +191,55 @@
       </details>`;
     }
 
+    function detectScheduleColumns(rows) {
+      const headerRow = rows[0] || [];
+      const dayColumns = [];
+      for (let col = 1; col < headerRow.length; col += 1) {
+        if (cellText(headerRow[col])) {
+          dayColumns.push(col);
+        } else if (dayColumns.length > 0) {
+          break;
+        }
+      }
+      if (!dayColumns.length) {
+        const fallbackCount = Math.min(8, Math.max(1, (headerRow.length || 9) - 1));
+        for (let col = 1; col <= fallbackCount; col += 1) dayColumns.push(col);
+      }
+      const lastDayCol = dayColumns[dayColumns.length - 1];
+      let sideColumn = -1;
+      const maxCols = Math.max(...rows.map((row) => row?.length || 0), 0);
+      for (let col = lastDayCol + 1; col < maxCols; col += 1) {
+        if (cellText(headerRow[col])) continue;
+        if (rows.slice(1).some((row) => cellText(row?.[col]))) {
+          sideColumn = col;
+          break;
+        }
+      }
+      return { dayColumns, sideColumn };
+    }
+
     function renderSchedule(rows, traffic = []) {
-      const columns = 8;
-      const firstDate = parseDate(cellText(rows[0]?.[1]));
-      const lastDate = parseDate(cellText(rows[0]?.[columns]));
-      document.getElementById('trip-dates').textContent = `${firstDate.full} — ${lastDate.full}`;
-      document.getElementById('schedule-grid').innerHTML = Array.from(
-        { length: columns },
-        (_, index) => scheduleCard(rows, index + 1, index + 1, columns, traffic)
+      const { dayColumns, sideColumn } = detectScheduleColumns(rows);
+      const firstDate = parseDate(cellText(rows[0]?.[dayColumns[0]]));
+      const lastDate = parseDate(cellText(rows[0]?.[dayColumns[dayColumns.length - 1]]));
+      const dateRange = firstDate.full && lastDate.full && firstDate.full !== lastDate.full
+        ? `${firstDate.full} — ${lastDate.full}`
+        : firstDate.full;
+      document.getElementById('trip-dates').textContent = dateRange;
+      document.getElementById('schedule-grid').innerHTML = dayColumns.map((column, index) =>
+        scheduleCard(rows, column, index + 1, dayColumns.length, traffic)
       ).join('');
       initializeTrafficImages();
 
-      const sidePlace = cellText(rows[1]?.[10]);
+      if (sideColumn < 0) {
+        document.getElementById('schedule-notes').innerHTML = '';
+        return;
+      }
+
+      const sidePlace = cellText(rows[1]?.[sideColumn]);
       const sideItems = [];
       for (let rowIndex = 2; rowIndex < rows.length; rowIndex += 1) {
-        const cell = rows[rowIndex]?.[10];
+        const cell = rows[rowIndex]?.[sideColumn];
         if (Number.isInteger(cell?.mergeStartRow) && rowIndex > cell.mergeStartRow) continue;
         if (cellText(cell)) sideItems.push(cell);
       }

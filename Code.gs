@@ -1,11 +1,12 @@
 const SPREADSHEET_ID = '1VNJX4mWQhhdLI-dv_yp7yoomvDIGOkFdt1Irnkr4Iy0';
 
 const SOURCE_RANGES = {
-  schedule: { sheetName: 'schedule', range: 'A1:K100', rowCount: 100, columnCount: 11, mapColumnCount: 9, expandMergedCells: true, readNotes: true },
+  schedule: { sheetName: 'schedule', range: 'A1:Z100', rowCount: 100, columnCount: 26, mapColumnCount: 24, expandMergedCells: true, readNotes: true },
   food: { sheetName: 'food', range: 'A1:K100', rowCount: 100, columnCount: 11 },
 };
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.appBridge) return handleAppBridge_(e);
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   const tripSettings = readTripSettings_(spreadsheet);
   const template = HtmlService.createTemplateFromFile('Index');
@@ -71,7 +72,7 @@ function getScheduleData() {
     console.info('schedule: compatibility reader', Date.now() - startedAt);
   }
   return {
-    schedule,
+    schedule: trimEmptyEdges_(schedule),
     ...readTrafficData_(),
     updatedAt: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
   };
@@ -333,8 +334,19 @@ function mapChipUrl_(value) {
   return urls.length === 1 ? urls[0] : '';
 }
 
+function columnToLetter_(columnNumber) {
+  let num = columnNumber;
+  let letter = '';
+  while (num > 0) {
+    const rem = (num - 1) % 26;
+    letter = String.fromCharCode(65 + rem) + letter;
+    num = Math.floor((num - 1) / 26);
+  }
+  return letter || 'A';
+}
+
 function trimEmptyEdges_(rows) {
-  const hasData = (cell) => cell.text || cell.url || cell.mapUrl || cell.imageUrl || cell.imageRef;
+  const hasData = (cell) => cell.text || cell.url || cell.mapUrl || cell.imageUrl || cell.imageRef || cell.note;
   rows.forEach((row) => {
     while (row.length && !hasData(row[row.length - 1])) row.pop();
   });
@@ -353,7 +365,7 @@ function readMapChipUrls_(mapSheets) {
   const byName = new Map(sheets.map((sheet) => [sheet.name.trim(), sheet.rows]));
   const response = Sheets.Spreadsheets.get(SPREADSHEET_ID, {
     ranges: sheets.map((sheet) => "'" + sheet.name.replace(/'/g, "''") + "'!A1:"
-      + String.fromCharCode(64 + sheet.columnCount) + sheet.rows.length),
+      + columnToLetter_(sheet.columnCount) + sheet.rows.length),
     fields: 'sheets(properties(title),data(startRow,startColumn,rowData(values(chipRuns(chip(richLinkProperties(uri)))))))',
   });
   (response.sheets || []).forEach((sheet) => {
@@ -612,4 +624,116 @@ function testReadPerformance_() {
   });
   Logger.log(JSON.stringify(results));
   return results;
+}
+
+const APP_BRIDGE_VERSION = '1.0.0';
+const APP_BRIDGE_TOKEN = '';
+const APP_BRIDGE_ALLOWED_FUNCTIONS = [
+  'getScheduleData',
+  'getTripDetails',
+  'getTripData',
+  'resolveMapLocations',
+  'getTripImage',
+];
+
+function handleAppBridge_(e) {
+  try {
+    const params = (e && e.parameter) || {};
+    verifyAppBridgeToken_(params.token);
+
+    const action = String(params.appBridge || '').trim();
+    if (action === 'ping') {
+      return appBridgeJson_({
+        ok: true,
+        bridgeVersion: APP_BRIDGE_VERSION,
+        title: readAppBridgeTitle_(),
+      });
+    }
+
+    if (action === 'bundle') {
+      const output = doGet({});
+      if (!output || typeof output.getContent !== 'function') {
+        throw new Error('doGet() 未回傳有效的 HtmlOutput。');
+      }
+      const timeZone = typeof Session !== 'undefined' && Session.getScriptTimeZone
+        ? Session.getScriptTimeZone()
+        : 'Asia/Taipei';
+      const updatedAt = typeof Utilities !== 'undefined' && Utilities.formatDate
+        ? Utilities.formatDate(new Date(), timeZone, 'yyyy-MM-dd HH:mm')
+        : new Date().toISOString();
+      return appBridgeJson_({
+        ok: true,
+        bridgeVersion: APP_BRIDGE_VERSION,
+        title: (typeof output.getTitle === 'function' ? output.getTitle() : '') || '',
+        html: output.getContent(),
+        updatedAt,
+      });
+    }
+
+    if (action === 'rpc') {
+      const fnName = String(params.fn || '').trim();
+      if (!fnName || fnName.endsWith('_') || !APP_BRIDGE_ALLOWED_FUNCTIONS.includes(fnName)) {
+        throw new Error('不允許呼叫函式：' + fnName);
+      }
+      const fn = globalThis[fnName];
+      if (typeof fn !== 'function') {
+        throw new Error('找不到伺服器函式：' + fnName);
+      }
+      let args = [];
+      if (typeof params.args === 'string' && params.args.trim()) {
+        args = JSON.parse(params.args);
+        if (!Array.isArray(args)) {
+          throw new Error('args 參數必須為 JSON 陣列。');
+        }
+      }
+      const result = fn.apply(null, args);
+      return appBridgeJson_({ ok: true, result });
+    }
+
+    throw new Error('不支援的 appBridge 動作：' + action);
+  } catch (error) {
+    return appBridgeJson_({
+      ok: false,
+      error: error && error.message ? error.message : String(error || '未知錯誤'),
+    });
+  }
+}
+
+function readAppBridgeTitle_() {
+  try {
+    const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const settings = readTripSettings_(spreadsheet);
+    if (settings && settings.title) return settings.title;
+  } catch (_err) {
+    // Fall back to evaluating doGet({}).
+  }
+  try {
+    const output = doGet({});
+    if (output && typeof output.getTitle === 'function') {
+      return output.getTitle() || '';
+    }
+  } catch (_err) {
+    // Ignore errors during lightweight ping.
+  }
+  return '';
+}
+
+function verifyAppBridgeToken_(providedToken) {
+  let expected = APP_BRIDGE_TOKEN;
+  if (!expected && typeof PropertiesService !== 'undefined') {
+    try {
+      expected = PropertiesService.getScriptProperties().getProperty('APP_BRIDGE_TOKEN') || '';
+    } catch (_err) {
+      expected = '';
+    }
+  }
+  if (expected && String(providedToken || '') !== expected) {
+    throw new Error('AppBridge Token 驗證失敗。');
+  }
+}
+
+function appBridgeJson_(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
 }
