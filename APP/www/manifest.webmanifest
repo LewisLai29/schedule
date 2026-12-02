@@ -1,32 +1,32 @@
 {
-  "name": "旅程書櫃",
-  "short_name": "旅程書櫃",
-  "description": "無固定樣式的旅程容器殼：每趟旅程自帶風格、版面與離線快取",
+  "name": "呱旅手帖",
+  "short_name": "呱旅手帖",
+  "description": "呱旅手帖：每趟旅程自帶專屬風格、版面與離線快取",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f5f6f8",
-  "theme_color": "#f5f6f8",
+  "background_color": "#f7f3ec",
+  "theme_color": "#f7f3ec",
   "lang": "zh-Hant",
   "icons": [
     {
       "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "./icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

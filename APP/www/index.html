@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f6f8">
+  <meta name="theme-color" content="#f7f3ec">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="旅程書櫃">
+  <meta name="apple-mobile-web-app-title" content="呱旅手帖">
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <title>旅程書櫃</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="512x512" href="./icons/icon-maskable-512.png">
+  <title>呱旅手帖</title>
   <link rel="stylesheet" href="./css/shell.css">
 </head>
 <body>
@@ -18,86 +18,143 @@
     <main class="shell-stage">
       <iframe id="trip-frame" class="shell-frame" title="旅程內容"></iframe>
       <div id="shell-overlay" class="shell-overlay" hidden>
-        <div class="shell-overlay-card">
-          <h2 id="shell-overlay-title">尚未加入旅程</h2>
-          <p id="shell-overlay-message">這個 APP 外殼不包含任何固定樣式。請打開「旅程書櫃」，加入任一個附帶 AppBridge.gs 的 GAS 網址或網頁連結。</p>
+        <div id="shell-empty-view" class="empty-welcome">
+          <div class="empty-welcome-body">
+            <img src="./icons/icon-192.png" class="empty-mascot" alt="呱旅手帖">
+            <div class="empty-copy">
+              <h1>呱旅手帖</h1>
+              <p>貼上你的旅程網址，<br>讓小呱幫你收進行李準備出發。</p>
+            </div>
+            <form id="empty-add-form" class="empty-form" novalidate>
+              <div class="url-input-box">
+                <span class="url-input-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                  </svg>
+                </span>
+                <input id="empty-url-input" type="text" inputmode="url" placeholder="https://..." autocomplete="off" required>
+                <button type="button" id="empty-paste-btn" class="paste-chip">貼上</button>
+              </div>
+              <div id="empty-token-wrap" class="token-field" hidden>
+                <label for="empty-token-input">存取密碼（此旅程需要驗證）</label>
+                <input id="empty-token-input" type="password" placeholder="請輸入存取密碼" autocomplete="off">
+              </div>
+              <p id="empty-inline-status" class="shelf-inline-status" role="status" aria-live="polite"></p>
+              <button type="submit" id="empty-add-submit" class="primary-btn">開啟旅程</button>
+            </form>
+          </div>
+          <p class="empty-footnote">自動辨識標題 · 離線也能隨身查閱</p>
+        </div>
+
+        <div id="shell-status-view" class="shell-overlay-card" hidden>
+          <h2 id="shell-overlay-title">正在載入旅程…</h2>
+          <p id="shell-overlay-message"></p>
           <div class="shell-overlay-actions">
-            <button type="button" id="shell-overlay-open-shelf" class="shell-btn primary">打開旅程書櫃</button>
+            <button type="button" id="shell-overlay-open-shelf" class="shell-btn primary">打開呱旅手帖</button>
           </div>
         </div>
       </div>
     </main>
   </div>
+
   <button
     type="button"
     id="shell-bookmark-tab"
     class="shell-bookmark-tab"
-    aria-label="打開旅程書櫃"
+    aria-label="打開呱旅手帖"
     aria-controls="shelf-drawer"
     aria-expanded="false"
-    title="點按或向右拉開旅程書櫃；上下拖曳可調整高度"
+    title="點按開啟呱旅手帖，可上下拖曳調整位置"
   >
-    <span class="shell-bookmark-icon" aria-hidden="true">☰</span>
+    <span class="shell-bookmark-icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4E4A36" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="9" width="14" height="10" rx="2.5" fill="#E5DFD5"/>
+        <path d="M9.5 9V7a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 7v2"/>
+        <circle cx="12" cy="14" r="1.4" fill="#C86F54" stroke="none"/>
+      </svg>
+    </span>
     <span class="shell-bookmark-dot" aria-hidden="true"></span>
   </button>
 
   <div id="shelf-backdrop" class="shelf-backdrop" aria-hidden="true"></div>
   <aside id="shelf-drawer" class="shelf-drawer" role="dialog" aria-modal="true" aria-labelledby="shelf-dialog-title" aria-hidden="true" inert>
     <div class="shelf-head">
-      <div class="shelf-head-text">
-        <h2 id="shelf-dialog-title">旅程書櫃</h2>
-        <p id="shell-active-title" class="shelf-active-subtitle">尚未選擇旅程</p>
+      <div class="shelf-brand">
+        <img src="./icons/icon-192.png" class="shelf-brand-icon" alt="">
+        <div class="shelf-head-text">
+          <div class="shelf-title-row">
+            <h2 id="shelf-dialog-title">呱旅手帖</h2>
+            <span id="shelf-trip-count" class="shelf-trip-count" hidden></span>
+          </div>
+          <p id="shell-active-title" class="shelf-active-subtitle">選一趟旅程準備出發</p>
+        </div>
       </div>
-      <button type="button" id="shelf-close-btn" class="shell-btn icon-only" aria-label="關閉">×</button>
+      <button type="button" id="shelf-close-btn" class="shelf-icon-btn" aria-label="關閉">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8"/>
+        </svg>
+      </button>
     </div>
+
     <div id="shelf-status-bar" class="shelf-status-bar" hidden>
-      <button type="button" id="shell-status" class="shell-status" hidden></button>
-      <button type="button" id="shell-sync-btn" class="shell-btn" hidden>同步更新</button>
+      <div class="shelf-status-pill">
+        <button type="button" id="shell-status" class="shell-status" hidden></button>
+        <button type="button" id="shell-sync-btn" class="shelf-sync-link" hidden>更新</button>
+      </div>
     </div>
+
     <div class="shelf-body">
-      <section class="shelf-section">
-        <h3>已加入的旅程</h3>
-        <div id="shelf-list" class="shelf-list"></div>
-      </section>
-
-      <section class="shelf-section">
-        <h3>加入新旅程</h3>
-        <div class="shelf-tabs" role="group" aria-label="旅程來源類型">
-          <button type="button" class="shelf-tab" data-add-type="gas-bundle" aria-pressed="true">GAS 專案（AppBridge）</button>
-          <button type="button" class="shelf-tab" data-add-type="web-url" aria-pressed="false">一般網頁網址</button>
-        </div>
-        <p id="trip-type-gas-hint" class="shelf-hint">在該旅程的 GAS 專案貼上 <code>APP/gas-bridge/AppBridge.gs</code> 並更新部署，APP 就會直接載入該旅程自己的完整版面、CSS 與插畫（無 Google 警告條，支援離線）。</p>
-        <p id="trip-type-web-hint" class="shelf-hint" hidden>直接嵌入靜態網頁（例如 Cloudflare Pages / GitHub Pages），或是已設定 <code>ALLOWALL</code> 的網頁網址。</p>
-        <form id="shelf-add-form" class="shelf-form">
-          <div class="shelf-field">
-            <label id="trip-url-label" for="trip-url-input">GAS 網頁應用程式網址（.../exec）</label>
-            <input id="trip-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" required>
-          </div>
-          <div class="shelf-field">
-            <label for="trip-name-input">顯示名稱（選填，可自動讀取網頁標題）</label>
-            <input id="trip-name-input" type="text" placeholder="例如：名古屋滑雪手帖" autocomplete="off">
-          </div>
-          <div id="trip-token-field" class="shelf-field">
-            <label for="trip-token-input">Bridge Token（若 GAS 未設密碼可留空）</label>
-            <input id="trip-token-input" type="password" placeholder="選填" autocomplete="off">
-          </div>
-          <div class="shelf-actions">
-            <button type="button" id="trip-test-btn" class="shell-btn">測試連線</button>
-            <button type="submit" class="shell-btn primary">加入並開啟</button>
-          </div>
-          <p id="shelf-inline-status" class="shelf-inline-status" role="status" aria-live="polite"></p>
-        </form>
-      </section>
-
-      <section class="shelf-section">
-        <h3>測試外殼（兩種完全不同風格的旅程範例）</h3>
-        <p class="shelf-hint">用來體驗同一個無風格 APP 外殼如何承載完全不同的旅程版面與視覺設計。</p>
-        <div class="shelf-actions">
-          <button type="button" class="shell-btn" data-load-demo="winter-deck">範例 A：冬旅手帖牌組</button>
-          <button type="button" class="shell-btn" data-load-demo="sakura-editorial">範例 B：春櫻雜誌排版</button>
-        </div>
-      </section>
+      <div id="shelf-list" class="shelf-grid"></div>
     </div>
+
+    <div id="shelf-toast" class="shelf-toast" role="status" aria-live="polite" hidden></div>
+
+    <div class="shelf-footer">
+      <button type="button" id="shelf-open-add-btn" class="primary-btn">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3.5v9M3.5 8h9"/>
+        </svg>
+        加入新旅程
+      </button>
+    </div>
+
+    <div id="add-sheet-scrim" class="add-sheet-scrim" aria-hidden="true"></div>
+    <section id="add-sheet" class="add-sheet" role="region" aria-labelledby="add-sheet-title" aria-hidden="true" inert>
+      <div class="add-sheet-handle" aria-hidden="true"></div>
+      <div class="add-sheet-head">
+        <div>
+          <h3 id="add-sheet-title">收進新旅程</h3>
+          <p>貼上旅程網址，小呱會自動帶入名稱與離線內容</p>
+        </div>
+        <button type="button" id="add-sheet-close" class="shelf-icon-btn" aria-label="關閉">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="shelf-add-form" class="add-sheet-form" novalidate>
+        <div class="url-input-box">
+          <span class="url-input-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+          </span>
+          <input id="trip-url-input" type="text" inputmode="url" placeholder="貼上旅程網址 (https://...)" autocomplete="off" required>
+          <button type="button" id="trip-paste-btn" class="paste-chip">貼上</button>
+        </div>
+
+        <div id="trip-token-wrap" class="token-field" hidden>
+          <label for="trip-token-input">存取密碼（此旅程需要驗證）</label>
+          <input id="trip-token-input" type="password" placeholder="請輸入存取密碼" autocomplete="off">
+        </div>
+
+        <p id="shelf-inline-status" class="shelf-inline-status" role="status" aria-live="polite"></p>
+        <button type="submit" id="trip-add-submit" class="primary-btn">加入並開啟</button>
+      </form>
+    </section>
   </aside>
 
   <script src="./js/offline-cache.js"></script>

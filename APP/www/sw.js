@@ -1,10 +1,9 @@
-const CACHE_VERSION = 'gua-shell-v4';
+const CACHE_VERSION = 'gua-shell-v9';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './css/shell.css',

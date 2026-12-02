@@ -262,8 +262,9 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c3', fn: 'getScheduleData', args: [] }, sourceWindow);
   assert.equal(replies[2].result.schedule[1][0], '強制同步');
 
-  // 5. Verify Shell Narrow Bookmark Tab & Left Slide-Out Drawer Shell
+  // 5. Verify 「呱旅手帖」 Minimalist Luggage-Tag Shell & Drawer
   const indexHtml = readApp('www/index.html');
+  const manifestJson = readApp('www/manifest.webmanifest');
   const shellCss = readApp('www/css/shell.css');
   const shellJs = readApp('www/js/shell-app.js');
   const swJs = readApp('www/sw.js');
@@ -271,13 +272,23 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   assert.ok(indexHtml.includes('id="shell-bookmark-tab"'), 'Expected narrow bookmark tab button');
   assert.ok(indexHtml.includes('id="shelf-drawer"'), 'Expected left slide-out shelf drawer');
   assert.ok(indexHtml.includes('id="shelf-backdrop"'), 'Expected shelf drawer backdrop');
+  assert.ok(indexHtml.includes('id="add-sheet"'), 'Expected 1-step add bottom sheet');
+  assert.ok(indexHtml.includes('id="empty-add-form"'), 'Expected direct URL form on empty welcome screen');
+  assert.ok(indexHtml.includes('呱旅手帖') && !indexHtml.includes('旅程書櫃'), 'Expected brand name 呱旅手帖 without 旅程書櫃');
+  assert.ok(manifestJson.includes('"name": "呱旅手帖"') && !manifestJson.includes('旅程書櫃'), 'Expected manifest branded as 呱旅手帖');
+  assert.ok(!indexHtml.includes('data-load-demo'), 'Expected demo test shell section removed');
+  assert.ok(!indexHtml.includes('data-add-type'), 'Expected GAS/Web type switcher removed');
+  assert.ok(!indexHtml.includes('id="trip-test-btn"'), 'Expected connection test button removed');
+  assert.ok(!shellJs.includes('data-shelf-share'), 'Expected share button removed');
+  assert.ok(shellJs.includes('旅途中') && !shellJs.includes('出發中'), 'Expected active badge text 旅途中 instead of 出發中');
   assert.ok(!indexHtml.includes('id="shell-restore-btn"'), 'Expected legacy restore button removed');
   assert.ok(!indexHtml.includes('id="shelf-dialog"'), 'Expected legacy centered dialog removed');
   assert.ok(shellCss.includes('--shell-drawer-duration: 650ms'), 'Expected 650ms drawer transition duration');
   assert.ok(shellCss.includes('.shell-bookmark-tab.is-faded'), 'Expected bookmark tab fade-out rule');
+  assert.ok(shellCss.includes('.tag-eyelet') && shellCss.includes('left: 50%') && shellCss.includes('translateX(-50%)'), 'Expected centered luggage-tag eyelet hole');
   assert.ok(shellJs.includes('openShelfDrawer'), 'Expected openShelfDrawer handler');
-  assert.ok(shellJs.includes('attachBookmarkTabGestures'), 'Expected bookmark tab gesture handler');
-  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v4'"), 'Expected sw.js cache version bumped to v4');
+  assert.ok(shellJs.includes("bookmarkTab.addEventListener('click'"), 'Expected bookmark tab click handler');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v9'"), 'Expected sw.js cache version bumped to v9');
 
   console.log('All Option-B Shell APP tests passed!');
 })().catch((err) => {
