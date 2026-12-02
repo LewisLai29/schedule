@@ -262,6 +262,23 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c3', fn: 'getScheduleData', args: [] }, sourceWindow);
   assert.equal(replies[2].result.schedule[1][0], '強制同步');
 
+  // 5. Verify Shell Narrow Bookmark Tab & Left Slide-Out Drawer Shell
+  const indexHtml = readApp('www/index.html');
+  const shellCss = readApp('www/css/shell.css');
+  const shellJs = readApp('www/js/shell-app.js');
+  const swJs = readApp('www/sw.js');
+
+  assert.ok(indexHtml.includes('id="shell-bookmark-tab"'), 'Expected narrow bookmark tab button');
+  assert.ok(indexHtml.includes('id="shelf-drawer"'), 'Expected left slide-out shelf drawer');
+  assert.ok(indexHtml.includes('id="shelf-backdrop"'), 'Expected shelf drawer backdrop');
+  assert.ok(!indexHtml.includes('id="shell-restore-btn"'), 'Expected legacy restore button removed');
+  assert.ok(!indexHtml.includes('id="shelf-dialog"'), 'Expected legacy centered dialog removed');
+  assert.ok(shellCss.includes('--shell-drawer-duration: 650ms'), 'Expected 650ms drawer transition duration');
+  assert.ok(shellCss.includes('.shell-bookmark-tab.is-faded'), 'Expected bookmark tab fade-out rule');
+  assert.ok(shellJs.includes('openShelfDrawer'), 'Expected openShelfDrawer handler');
+  assert.ok(shellJs.includes('attachBookmarkTabGestures'), 'Expected bookmark tab gesture handler');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v4'"), 'Expected sw.js cache version bumped to v4');
+
   console.log('All Option-B Shell APP tests passed!');
 })().catch((err) => {
   console.error(err);

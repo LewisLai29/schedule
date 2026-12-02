@@ -15,17 +15,6 @@
 </head>
 <body>
   <div id="shell-root" class="shell-root">
-    <header class="shell-bar">
-      <div class="shell-bar-left">
-        <button type="button" id="shell-open-shelf-btn" class="shell-btn" aria-haspopup="dialog">☰ 旅程書櫃</button>
-        <span id="shell-active-title" class="shell-active-title">尚未選擇旅程</span>
-      </div>
-      <div class="shell-bar-right">
-        <button type="button" id="shell-status" class="shell-status" hidden></button>
-        <button type="button" id="shell-sync-btn" class="shell-btn" hidden>同步更新</button>
-        <button type="button" id="shell-hide-bar-btn" class="shell-btn icon-only" title="隱藏頂部工具列" aria-label="隱藏頂部工具列">⤢</button>
-      </div>
-    </header>
     <main class="shell-stage">
       <iframe id="trip-frame" class="shell-frame" title="旅程內容"></iframe>
       <div id="shell-overlay" class="shell-overlay" hidden>
@@ -39,12 +28,31 @@
       </div>
     </main>
   </div>
-  <button type="button" id="shell-restore-btn" class="shell-restore-btn" hidden aria-label="顯示旅程工具列">☰ 書櫃</button>
+  <button
+    type="button"
+    id="shell-bookmark-tab"
+    class="shell-bookmark-tab"
+    aria-label="打開旅程書櫃"
+    aria-controls="shelf-drawer"
+    aria-expanded="false"
+    title="點按或向右拉開旅程書櫃；上下拖曳可調整高度"
+  >
+    <span class="shell-bookmark-icon" aria-hidden="true">☰</span>
+    <span class="shell-bookmark-dot" aria-hidden="true"></span>
+  </button>
 
-  <dialog id="shelf-dialog" class="shelf-dialog" aria-labelledby="shelf-dialog-title">
+  <div id="shelf-backdrop" class="shelf-backdrop" aria-hidden="true"></div>
+  <aside id="shelf-drawer" class="shelf-drawer" role="dialog" aria-modal="true" aria-labelledby="shelf-dialog-title" aria-hidden="true" inert>
     <div class="shelf-head">
-      <h2 id="shelf-dialog-title">旅程書櫃</h2>
-      <button type="button" id="shelf-close-btn" class="shell-btn icon-only" aria-label="關閉" autofocus>×</button>
+      <div class="shelf-head-text">
+        <h2 id="shelf-dialog-title">旅程書櫃</h2>
+        <p id="shell-active-title" class="shelf-active-subtitle">尚未選擇旅程</p>
+      </div>
+      <button type="button" id="shelf-close-btn" class="shell-btn icon-only" aria-label="關閉">×</button>
+    </div>
+    <div id="shelf-status-bar" class="shelf-status-bar" hidden>
+      <button type="button" id="shell-status" class="shell-status" hidden></button>
+      <button type="button" id="shell-sync-btn" class="shell-btn" hidden>同步更新</button>
     </div>
     <div class="shelf-body">
       <section class="shelf-section">
@@ -90,7 +98,7 @@
         </div>
       </section>
     </div>
-  </dialog>
+  </aside>
 
   <script src="./js/offline-cache.js"></script>
   <script src="./js/trip-store.js"></script>

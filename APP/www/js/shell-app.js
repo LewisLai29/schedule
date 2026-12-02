@@ -1,24 +1,100 @@
 (() => {
+  const TAB_RATIO_KEY = 'gua_shell_tab_ratio_v1';
+  const DEFAULT_TAB_RATIO = 0.68;
+
   let activeLoadToken = 0;
   let activeFormType = 'gas-bundle';
+  let isShelfOpen = false;
 
   const frame = document.getElementById('trip-frame');
-  const shellRoot = document.getElementById('shell-root');
-  const restoreBtn = document.getElementById('shell-restore-btn');
+  const bookmarkTab = document.getElementById('shell-bookmark-tab');
   const activeTitleEl = document.getElementById('shell-active-title');
   const statusEl = document.getElementById('shell-status');
   const syncBtn = document.getElementById('shell-sync-btn');
+  const shelfStatusBar = document.getElementById('shelf-status-bar');
   const overlayEl = document.getElementById('shell-overlay');
   const overlayTitleEl = document.getElementById('shell-overlay-title');
   const overlayMsgEl = document.getElementById('shell-overlay-message');
   const overlayOpenShelfBtn = document.getElementById('shell-overlay-open-shelf');
-  const shelfDialog = document.getElementById('shelf-dialog');
+  const shelfDrawer = document.getElementById('shelf-drawer');
+  const shelfBackdrop = document.getElementById('shelf-backdrop');
+  const shelfCloseBtn = document.getElementById('shelf-close-btn');
+
+  function syncStatusBarVisibility() {
+    if (shelfStatusBar) {
+      shelfStatusBar.hidden = Boolean(statusEl?.hidden && syncBtn?.hidden);
+    }
+    if (bookmarkTab && statusEl) {
+      bookmarkTab.dataset.hasUpdate = String(!statusEl.hidden && statusEl.dataset.state === 'update-ready');
+    }
+  }
 
   function setStatus(text, state = 'idle') {
     if (!statusEl) return;
     statusEl.textContent = text;
     statusEl.dataset.state = state;
     statusEl.hidden = !text;
+    syncStatusBarVisibility();
+  }
+
+  function setSyncVisible(visible) {
+    if (!syncBtn) return;
+    syncBtn.hidden = !visible;
+    syncStatusBarVisibility();
+  }
+
+  function clearDrawerDragStyles() {
+    shelfDrawer?.classList.remove('is-dragging');
+    shelfBackdrop?.classList.remove('is-dragging');
+    bookmarkTab?.classList.remove('is-dragging');
+    if (shelfDrawer) shelfDrawer.style.transform = '';
+    if (shelfBackdrop) shelfBackdrop.style.opacity = '';
+    if (bookmarkTab) {
+      bookmarkTab.style.opacity = '';
+      bookmarkTab.style.transform = '';
+    }
+  }
+
+  function openShelfDrawer({ resetFeedback = true } = {}) {
+    if (resetFeedback) setInlineFeedback('');
+    renderShelfList();
+    clearDrawerDragStyles();
+    isShelfOpen = true;
+    if (shelfDrawer) {
+      shelfDrawer.inert = false;
+      shelfDrawer.setAttribute('aria-hidden', 'false');
+      shelfDrawer.classList.add('is-open');
+    }
+    if (shelfBackdrop) {
+      shelfBackdrop.setAttribute('aria-hidden', 'false');
+      shelfBackdrop.classList.add('is-open');
+    }
+    if (bookmarkTab) {
+      bookmarkTab.classList.add('is-faded');
+      bookmarkTab.setAttribute('aria-expanded', 'true');
+    }
+    shelfCloseBtn?.focus({ preventScroll: true });
+  }
+
+  function closeShelfDrawer({ restoreFocus = false } = {}) {
+    clearDrawerDragStyles();
+    isShelfOpen = false;
+    if (shelfDrawer) {
+      shelfDrawer.classList.remove('is-open');
+      shelfDrawer.setAttribute('aria-hidden', 'true');
+      shelfDrawer.inert = true;
+    }
+    if (shelfBackdrop) {
+      shelfBackdrop.classList.remove('is-open');
+      shelfBackdrop.setAttribute('aria-hidden', 'true');
+    }
+    if (bookmarkTab) {
+      bookmarkTab.classList.remove('is-faded');
+      bookmarkTab.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) {
+        bookmarkTab.focus({ preventScroll: true });
+      }
+    }
   }
 
   function showOverlay(title, message) {
@@ -116,8 +192,8 @@
     if (!trip) {
       activeTitleEl.textContent = '尚未選擇旅程';
       document.title = '旅程書櫃';
+      setSyncVisible(false);
       setStatus('', 'idle');
-      syncBtn.hidden = true;
       BridgeHost.clearActiveMount(frame);
       showOverlay('尚未加入旅程', '這個 APP 外殼不包含任何固定樣式。請打開「旅程書櫃」，加入任一個附帶 AppBridge.gs 的 GAS 網址或網頁連結。');
       return;
@@ -135,7 +211,7 @@
         return;
       }
       hideOverlay();
-      syncBtn.hidden = true;
+      setSyncVisible(false);
       setStatus('內建範例', 'idle');
       BridgeHost.mountHtmlInFrame(frame, demo.html, { trip });
       return;
@@ -143,14 +219,14 @@
 
     if (trip.type === 'web-url') {
       hideOverlay();
-      syncBtn.hidden = false;
+      setSyncVisible(true);
       setStatus('外部網頁', 'online');
       BridgeHost.mountWebUrlInFrame(frame, trip.url);
       return;
     }
 
     // gas-bundle mode
-    syncBtn.hidden = false;
+    setSyncVisible(true);
     const cached = await ShellCache.getBundle(trip.id);
     if (token !== activeLoadToken) return;
 
@@ -260,38 +336,217 @@
     }
   }
 
-  function attachEvents() {
-    document.getElementById('shell-open-shelf-btn')?.addEventListener('click', () => {
-      setInlineFeedback('');
-      renderShelfList();
-      shelfDialog?.showModal();
+  function getTabVerticalBounds() {
+    const minTop = 76;
+    const maxTop = Math.max(minTop + 40, (window.innerHeight || 690) - 104);
+    return { minTop, maxTop };
+  }
+
+  function readSavedTabRatio() {
+    try {
+      const raw = Number(localStorage.getItem(TAB_RATIO_KEY));
+      if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+    } catch (_err) {
+      // Ignore storage failures.
+    }
+    return DEFAULT_TAB_RATIO;
+  }
+
+  function saveTabRatio(topPx) {
+    const { minTop, maxTop } = getTabVerticalBounds();
+    const ratio = (topPx - minTop) / Math.max(1, maxTop - minTop);
+    const clamped = Math.max(0, Math.min(1, ratio));
+    try {
+      localStorage.setItem(TAB_RATIO_KEY, clamped.toFixed(4));
+    } catch (_err) {
+      // Ignore storage failures.
+    }
+  }
+
+  function applyTabPosition() {
+    if (!bookmarkTab) return;
+    const { minTop, maxTop } = getTabVerticalBounds();
+    const ratio = readSavedTabRatio();
+    const topPx = Math.round(minTop + (maxTop - minTop) * ratio);
+    bookmarkTab.style.top = `${Math.max(minTop, Math.min(maxTop, topPx))}px`;
+  }
+
+  function attachBookmarkTabGestures() {
+    if (!bookmarkTab || !shelfDrawer || !shelfBackdrop) return;
+    applyTabPosition();
+    window.addEventListener('resize', applyTabPosition);
+
+    let startX = 0;
+    let startY = 0;
+    let startTop = 0;
+    let drawerWidth = 300;
+    let axis = null;
+    let activePointerId = null;
+
+    bookmarkTab.addEventListener('pointerdown', (event) => {
+      if (event.button && event.button !== 0) return;
+      event.preventDefault();
+      startX = event.clientX;
+      startY = event.clientY;
+      startTop = parseFloat(bookmarkTab.style.top) || bookmarkTab.getBoundingClientRect().top;
+      drawerWidth = shelfDrawer.getBoundingClientRect().width || 300;
+      axis = null;
+      activePointerId = event.pointerId;
+      bookmarkTab.setPointerCapture?.(event.pointerId);
     });
+
+    bookmarkTab.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== activePointerId) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+
+      if (!axis) {
+        if (Math.hypot(dx, dy) < 6) return;
+        axis = Math.abs(dy) >= Math.abs(dx) ? 'vertical' : 'horizontal';
+        if (axis === 'horizontal') {
+          shelfDrawer.classList.add('is-dragging');
+          shelfBackdrop.classList.add('is-dragging');
+          bookmarkTab.classList.add('is-dragging');
+        }
+      }
+
+      if (axis === 'vertical') {
+        const { minTop, maxTop } = getTabVerticalBounds();
+        const nextTop = Math.max(minTop, Math.min(maxTop, startTop + dy));
+        bookmarkTab.style.top = `${Math.round(nextTop)}px`;
+        return;
+      }
+
+      const offset = Math.max(-drawerWidth, Math.min(0, -drawerWidth + dx));
+      const progress = Math.max(0, Math.min(1, (drawerWidth + offset) / drawerWidth));
+      shelfDrawer.style.transform = `translateX(${offset}px)`;
+      shelfBackdrop.style.opacity = String(progress);
+      bookmarkTab.style.opacity = String(1 - progress);
+      bookmarkTab.style.transform = `translateX(${-14 * progress}px)`;
+    });
+
+    const finishGesture = (event) => {
+      if (event.pointerId !== activePointerId) return;
+      activePointerId = null;
+      if (bookmarkTab.hasPointerCapture?.(event.pointerId)) {
+        bookmarkTab.releasePointerCapture(event.pointerId);
+      }
+
+      const dx = event.clientX - startX;
+      const resolvedAxis = axis;
+      axis = null;
+
+      if (!resolvedAxis) {
+        openShelfDrawer();
+        return;
+      }
+
+      if (resolvedAxis === 'vertical') {
+        saveTabRatio(parseFloat(bookmarkTab.style.top) || startTop);
+        return;
+      }
+
+      if (dx > 36) {
+        openShelfDrawer();
+      } else {
+        closeShelfDrawer();
+      }
+    };
+
+    bookmarkTab.addEventListener('pointerup', finishGesture);
+    bookmarkTab.addEventListener('pointercancel', finishGesture);
+  }
+
+  function attachDrawerSwipeClose() {
+    if (!shelfDrawer || !shelfBackdrop || !bookmarkTab) return;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let swiping = false;
+    let drawerWidth = 300;
+    let activePointerId = null;
+
+    shelfDrawer.addEventListener('pointerdown', (event) => {
+      if (!isShelfOpen) return;
+      if (event.target.closest('button, input, textarea, select, a, label')) return;
+      startX = event.clientX;
+      startY = event.clientY;
+      tracking = true;
+      swiping = false;
+      drawerWidth = shelfDrawer.getBoundingClientRect().width || 300;
+      activePointerId = event.pointerId;
+    });
+
+    shelfDrawer.addEventListener('pointermove', (event) => {
+      if (!tracking || event.pointerId !== activePointerId) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+
+      if (!swiping) {
+        if (dx < -10 && Math.abs(dx) > Math.abs(dy)) {
+          swiping = true;
+          shelfDrawer.classList.add('is-dragging');
+          shelfBackdrop.classList.add('is-dragging');
+          bookmarkTab.classList.add('is-dragging');
+          shelfDrawer.setPointerCapture?.(event.pointerId);
+        } else if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          return;
+        } else {
+          return;
+        }
+      }
+
+      const offset = Math.max(-drawerWidth, Math.min(0, dx));
+      const progress = Math.max(0, Math.min(1, (drawerWidth + offset) / drawerWidth));
+      shelfDrawer.style.transform = `translateX(${offset}px)`;
+      shelfBackdrop.style.opacity = String(progress);
+      bookmarkTab.style.opacity = String(1 - progress);
+      bookmarkTab.style.transform = `translateX(${-14 * progress}px)`;
+    });
+
+    const finishSwipe = (event) => {
+      if (!tracking || event.pointerId !== activePointerId) return;
+      tracking = false;
+      activePointerId = null;
+      if (shelfDrawer.hasPointerCapture?.(event.pointerId)) {
+        shelfDrawer.releasePointerCapture(event.pointerId);
+      }
+      if (!swiping) return;
+      swiping = false;
+
+      const dx = event.clientX - startX;
+      if (dx < -45) {
+        closeShelfDrawer();
+      } else {
+        openShelfDrawer({ resetFeedback: false });
+      }
+    };
+
+    shelfDrawer.addEventListener('pointerup', finishSwipe);
+    shelfDrawer.addEventListener('pointercancel', finishSwipe);
+  }
+
+  function attachEvents() {
+    attachBookmarkTabGestures();
+    attachDrawerSwipeClose();
 
     overlayOpenShelfBtn?.addEventListener('click', () => {
-      setInlineFeedback('');
-      renderShelfList();
-      shelfDialog?.showModal();
+      openShelfDrawer();
     });
 
-    document.getElementById('shelf-close-btn')?.addEventListener('click', () => {
-      shelfDialog?.close();
+    shelfCloseBtn?.addEventListener('click', () => {
+      closeShelfDrawer({ restoreFocus: true });
     });
 
-    shelfDialog?.addEventListener('click', (event) => {
-      const box = shelfDialog.getBoundingClientRect();
-      if (event.target === shelfDialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) {
-        shelfDialog.close();
+    shelfBackdrop?.addEventListener('click', () => {
+      closeShelfDrawer();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && isShelfOpen) {
+        closeShelfDrawer({ restoreFocus: true });
       }
-    });
-
-    document.getElementById('shell-hide-bar-btn')?.addEventListener('click', () => {
-      shellRoot.classList.add('is-bar-hidden');
-      restoreBtn.hidden = false;
-    });
-
-    restoreBtn?.addEventListener('click', () => {
-      shellRoot.classList.remove('is-bar-hidden');
-      restoreBtn.hidden = true;
     });
 
     syncBtn?.addEventListener('click', () => {
@@ -302,7 +557,10 @@
     statusEl?.addEventListener('click', () => {
       if (statusEl.dataset.state !== 'update-ready') return;
       const active = TripShelfStore.getActiveTrip();
-      if (active) openTrip(active, { forceRefresh: false });
+      if (active) {
+        closeShelfDrawer();
+        openTrip(active, { forceRefresh: false });
+      }
     });
 
     document.querySelectorAll('[data-add-type]').forEach((btn) => {
@@ -363,7 +621,7 @@
       document.getElementById('trip-token-input').value = '';
       setInlineFeedback('');
       renderShelfList();
-      shelfDialog?.close();
+      closeShelfDrawer();
       openTrip(trip, { forceRefresh: true });
     });
 
@@ -380,7 +638,7 @@
         });
         TripShelfStore.setActiveTripId(trip.id);
         renderShelfList();
-        shelfDialog?.close();
+        closeShelfDrawer();
         openTrip(trip);
       });
     });
@@ -392,7 +650,7 @@
         if (trip) {
           TripShelfStore.setActiveTripId(trip.id);
           renderShelfList();
-          shelfDialog?.close();
+          closeShelfDrawer();
           openTrip(trip);
         }
         return;
