@@ -1,0 +1,68 @@
+  <script>
+    function showError(error, section) {
+      const message = error && error.message ? error.message : String(error || '未知錯誤');
+      console.error('讀取旅遊資料失敗：', error);
+      const markup = `<div class="error-box">資料讀取失敗：${escapeHtml(message)}</div>`;
+      if (section === 'details') {
+        closeSpotImageDialog();
+        document.getElementById('spot-groups').innerHTML = markup;
+        document.getElementById('food-content').innerHTML = markup;
+        document.getElementById('trip-hotels').textContent = '住宿：讀取失敗';
+        showDeckError('spots', message);
+        showDeckError('food', message);
+      } else {
+        showDeckError('schedule', message);
+        document.getElementById('schedule-grid').innerHTML = markup;
+        document.getElementById('trip-dates').textContent = '行程日期：讀取失敗';
+        document.getElementById('updated-at').textContent = '讀取失敗';
+      }
+    }
+
+    function loadTripData() {
+      const startedAt = performance.now();
+      let scheduleSettled = false;
+      let details = null;
+      let mapsReady = false;
+      function initializeMapsWhenReady() {
+        if (!scheduleSettled || !details || mapsReady) return;
+        mapsReady = true;
+        renderTripMaps(details);
+      }
+      google.script.run
+        .withSuccessHandler(function (data) {
+          try {
+            renderTripSchedule(data);
+            refreshTripDeck('schedule');
+            console.info('行程顯示耗時（毫秒）：', Math.round(performance.now() - startedAt));
+          } catch (error) { showError(error, 'schedule'); }
+          scheduleSettled = true;
+          initializeMapsWhenReady();
+        })
+        .withFailureHandler(function (error) {
+          showError(error, 'schedule');
+          scheduleSettled = true;
+          initializeMapsWhenReady();
+        })
+        .getScheduleData();
+
+      google.script.run
+        .withSuccessHandler(function (data) {
+          details = data;
+          try {
+            renderTripDetails(data);
+            refreshTripDeck('spots');
+            refreshTripDeck('food');
+            console.info('其他旅遊資料顯示耗時（毫秒）：', Math.round(performance.now() - startedAt));
+          } catch (error) { showError(error, 'details'); }
+          initializeMapsWhenReady();
+        })
+        .withFailureHandler(function (error) {
+          details = { mapLocationError: '旅遊地圖資料讀取失敗。' };
+          showError(error, 'details');
+          initializeMapsWhenReady();
+        })
+        .getTripDetails();
+    }
+
+    loadTripData();
+  </script>

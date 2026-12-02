@@ -1,0 +1,102 @@
+<script>
+  const tripNavigation = (() => {
+    const appsHistory = window.google?.script?.history;
+    const appsUrl = window.google?.script?.url;
+    const hasAppsHistory = Boolean(appsHistory && appsUrl);
+    let route = null;
+    let onRoute;
+    let imageId = null;
+    let lastImage = null;
+    let closeImage = null;
+    let returning = false;
+    let queuedImage = null;
+    let queuedRoute = null;
+    let nextImageId = 0;
+    const imageSession = `${Date.now()}-${Math.random()}`;
+
+    function readLocation(hash, state) {
+      const key = String(hash || '').replace(/^#/, '');
+      const nextId = lastImage && state?.tripImage === lastImage.id ? lastImage.id : null;
+      const previousRoute = route;
+      const routeChanged = previousRoute !== key;
+      const imageChanged = imageId !== nextId;
+      route = key;
+      imageId = nextId;
+      if (imageChanged && closeImage) {
+        const close = closeImage;
+        closeImage = null;
+        close();
+      }
+      if (routeChanged) onRoute(key, previousRoute);
+      if (imageChanged && nextId) {
+        closeImage = lastImage.mount(() => dismissImage(nextId));
+        if (!closeImage) dismissImage(nextId);
+      }
+      if (!nextId && (returning || queuedImage)) {
+        returning = false;
+        const nextRoute = queuedRoute;
+        const mount = queuedImage;
+        queuedRoute = null;
+        queuedImage = null;
+        if (nextRoute !== null) navigate(nextRoute);
+        else if (mount) openImage(mount);
+      }
+    }
+
+    function readBrowserLocation() {
+      readLocation(hasAppsHistory ? route : location.hash, history.state);
+    }
+
+    function start(listener) {
+      onRoute = listener;
+      window.addEventListener('popstate', readBrowserLocation);
+      if (hasAppsHistory) {
+        appsHistory.setChangeHandler((event) => {
+          if (event.location.hash !== route) readLocation(event.location.hash);
+        });
+        appsUrl.getLocation((initial) => {
+          if (route === null) readLocation(initial.hash);
+        });
+      } else {
+        window.addEventListener('hashchange', readBrowserLocation);
+        readBrowserLocation();
+      }
+    }
+
+    function navigate(key) {
+      if (key === route && !returning) return;
+      if (returning || closeImage) {
+        queuedRoute = key;
+        closeImage?.();
+        return;
+      }
+      if (hasAppsHistory) appsHistory.push({}, null, key);
+      else history.pushState({}, '', `#${key}`);
+      readLocation(key);
+    }
+
+    function openImage(mount) {
+      if (route === null || returning || closeImage) {
+        queuedImage = mount;
+        closeImage?.();
+        return;
+      }
+      nextImageId += 1;
+      lastImage = { id: `${imageSession}-${nextImageId}`, mount };
+      const state = { tripImage: lastImage.id };
+      // In Apps Script the section belongs to the host URL, but the gallery stays in the iframe.
+      history.pushState(state, '');
+      readLocation(route, state);
+    }
+
+    function dismissImage(id) {
+      if (imageId !== id || returning) return;
+      closeImage = null;
+      returning = true;
+      // Return to the existing section entry. A subsequent push replaces the forward entry.
+      history.back();
+    }
+
+    return { start, navigate, openImage, get route() { return route || ''; } };
+  })();
+</script>

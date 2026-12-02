@@ -1,0 +1,10 @@
+{
+  "appId": "app.guatrip.schedule",
+  "appName": "呱旅手帖",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

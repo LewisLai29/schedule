@@ -1,0 +1,22 @@
+{
+  "name": "gua-trip-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "呱旅手帖 PWA 與 Capacitor Android APK 專案",
+  "scripts": {
+    "serve": "node serve.cjs",
+    "test": "node tests/app.test.cjs",
+    "cap:sync": "npx cap sync",
+    "android:add": "npx cap add android",
+    "android:open": "npx cap open android",
+    "android:apk": "npx cap sync android && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

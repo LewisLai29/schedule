@@ -1,0 +1,258 @@
+  <script>
+    const scheduleIcons = {
+      route: '<circle cx="6" cy="18" r="2"/><path d="M9 18h7.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="4" r="2"/>',
+      map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',
+      pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+      notes: '<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M3 7h4M3 12h4M3 17h4m3-8h6m-6 4h6m-6 4h4"/>',
+      departure: '<path d="M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6m-2-8h12m-4-4 4 4-4 4"/>',
+      bed: '<path d="M3 18V6m18 12v-5a3 3 0 0 0-3-3h-7v5M3 15h18"/><circle cx="7" cy="12" r="1.5"/>'
+    };
+
+    function scheduleIcon(name, label = '') {
+      const accessibility = label ? `role="img" aria-label="${escapeHtml(label)}"` : 'aria-hidden="true"';
+      return `<svg class="schedule-icon" ${accessibility} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${scheduleIcons[name]}</svg>`;
+    }
+
+    function trafficNoteMarkup(note, rows) {
+      const normalize = (value) => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+      const references = String(note || '').split(/\r?\n/).map(normalize).filter(Boolean);
+      const found = new Set();
+      return references.map((reference) => {
+        let row = rows.find((item) => cellText(item?.[0]) && normalize(cellText(item[0])) === reference);
+        // "traffic 1" can also address the first physical row, with A as its readable title.
+        const rowReference = reference.match(/^traffic\s+(\d+)$/);
+        if (!row && rowReference) row = rows[Number(rowReference[1]) - 1];
+        if (!row || !cellText(row[0]) || found.has(row)) return '';
+        found.add(row);
+        const title = cellText(row[0]);
+        const information = row.slice(1).map((cell) => {
+          if (!cell) return '';
+          const candidate = cellUrl(cell) || cellUrl({ url: cellText(cell) });
+          const imageUrl = cellUrl({ url: cell.imageUrl })
+            || (/\.(?:png|jpe?g|gif|webp|bmp|avif)(?:[?#].*)?$/i.test(candidate) ? candidate : '');
+          if (imageUrl || cell.imageRef) {
+            return `<button type="button" class="traffic-image" aria-haspopup="dialog" aria-label="${escapeHtml(title)}：放大查看圖片"><img${imageUrl ? ` src="${escapeHtml(imageUrl)}"` : ''}${sheetImageAttributes(cell)} referrerpolicy="no-referrer" alt="${escapeHtml(cell.imageAlt || title)}" loading="lazy" decoding="async"><span class="traffic-image-label" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span></button>`;
+          }
+          const body = cell.runs?.some((run) => cellUrl(run))
+            ? cell.runs.map((run) => trafficTextMarkup(run.text, run.url)).join('')
+            : trafficTextMarkup(cellText(cell), cellUrl(cell));
+          return body ? `<div class="traffic-supplement">${body}</div>` : '';
+        }).join('');
+        return `<div class="schedule-traffic">
+          <div class="traffic-heading">${scheduleIcon('route')}<span>${escapeHtml(title)}</span></div>
+          <div class="traffic-actions"><span class="traffic-map-slot"></span>
+          <details class="traffic-notes"><summary title="交通筆記">${scheduleIcon('notes')}<span>交通筆記</span></summary>
+          <div class="traffic-body">
+            ${information || '<p class="traffic-empty">尚未填寫照片或交通補充。</p>'}
+          </div>
+          </details></div>
+        </div>`;
+      }).join('');
+    }
+
+    function trafficTextMarkup(text, url) {
+      if (cellUrl({ url })) return linkMarkup({ text, url });
+      // Keep plain text and several pasted links readable without accepting HTML.
+      return String(text || '').split(/(https?:\/\/[^\s<>"']+)/gi).map((part) =>
+        /^https?:\/\//i.test(part) ? linkMarkup({ text: part, url: part }) : escapeHtml(part)).join('');
+    }
+
+    function initializeTrafficImages() {
+      document.querySelectorAll('.schedule-traffic').forEach((traffic) => {
+        const buttons = Array.from(traffic.querySelectorAll('.traffic-image'));
+        buttons.forEach((button, index) => {
+          if (buttons.length > 1) button.setAttribute('aria-label', `${button.getAttribute('aria-label')}（第 ${index + 1} 張，共 ${buttons.length} 張）`);
+          enableSheetImageRecovery(button.querySelector('img'), button, button.querySelector('.traffic-image-label'));
+          button.addEventListener('click', () => openSpotImageDialog(buttons, index));
+        });
+      });
+    }
+
+    function formatTime(value) {
+      const raw = String(value ?? '').trim();
+      const match = raw.match(/^(\d{1,2}):(\d{2})/);
+      return match ? `${match[1].padStart(2, '0')}:${match[2]}` : raw;
+    }
+
+    function splitEvent(cell, fallbackTime) {
+      const raw = cellText(cell);
+      const match = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)(?:\s+|$)([\s\S]*)$/);
+      const text = match && match[3].trim() ? match[3].trim() : raw;
+      const route = text.match(/^([A-Z]{3})\s*(?:->|>|→)\s*([A-Z]{3})$/);
+      return {
+        time: match ? formatTime(`${match[1]}:${match[2]}`) : route ? '' : fallbackTime,
+        text: route ? `${route[1]} → ${route[2]}` : text,
+        isJourney: Boolean(route && !match),
+        isFlightMovement: Boolean(route) || /^(?:landing|take[ -]?off|arrival|departure|起飛|降落|抵達|[A-Z]{2,3}\s*\d{2,5})$/i.test(text),
+        note: cell?.note || '',
+        url: cellUrl(cell),
+        mapUrl: mapCellUrl(cell)
+      };
+    }
+
+    function parseDate(value) {
+      const raw = String(value ?? '').trim();
+      const match = raw.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})\s*\(([^)]+)\)/);
+      if (match) {
+        const monthDay = `${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}`;
+        return {
+          monthDay,
+          weekday: match[4],
+          full: `${match[1]}/${match[2].padStart(2, '0')}/${match[3].padStart(2, '0')}（${match[4]}）`
+        };
+      }
+
+      const simpleMatch = raw.match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+      if (!simpleMatch) return { monthDay: raw, weekday: '', full: raw };
+
+      const monthDay = `${simpleMatch[2].padStart(2, '0')}/${simpleMatch[3].padStart(2, '0')}`;
+      return {
+        monthDay,
+        weekday: '',
+        full: `${simpleMatch[1]}/${simpleMatch[2].padStart(2, '0')}/${simpleMatch[3].padStart(2, '0')}`
+      };
+    }
+
+    function scheduleAccommodationName(value) {
+      return String(value || '').trim()
+        .replace(/^(?:今晚住宿|住宿|入住|check[ -]?in)(?:\s*[:：]\s*|\s+)(?=\S)/i, '');
+    }
+
+    function isFlightEvent(event) {
+      return event?.isFlightMovement || /\b[A-Z]{2,3}\s*\d{2,5}\b|(?:機場|空港|\bairport)$/i.test(event?.text || '');
+    }
+
+    function scheduleMapAttribute(event) {
+      return event.mapUrl ? ` data-map-url="${escapeHtml(event.mapUrl)}"` : '';
+    }
+
+    function readScheduleEvents(rows, column) {
+      const events = [];
+
+      for (let rowIndex = 2; rowIndex < rows.length; rowIndex += 1) {
+        const cell = rows[rowIndex]?.[column];
+        if (!cellText(cell)) continue;
+        // Expanded merged cells retain their bounds; render once per day column.
+        if (Number.isInteger(cell.mergeStartRow) && rowIndex > cell.mergeStartRow) continue;
+        const startTime = formatTime(cellText(rows[rowIndex]?.[0]));
+        events.push(splitEvent(cell, startTime));
+      }
+      return events;
+    }
+
+    function scheduleLodgingEvent(events) {
+      const lastEvent = events.at(-1);
+      return isFlightEvent(lastEvent) ? null : lastEvent;
+    }
+
+    function scheduleCard(rows, column, index, totalColumns, traffic = []) {
+      const dateCell = rows[0]?.[column];
+      const date = parseDate(cellText(dateCell));
+      // Compare the full date using the visitor's device timezone.
+      const dateParts = cellText(dateCell).match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+      const today = new Date();
+      const isToday = dateParts && Number(dateParts[1]) === today.getFullYear()
+        && Number(dateParts[2]) === today.getMonth() + 1
+        && Number(dateParts[3]) === today.getDate();
+      const place = cellText(rows[1]?.[column]);
+      const events = readScheduleEvents(rows, column);
+      const accommodation = scheduleLodgingEvent(events);
+      const origin = column > 1 ? scheduleLodgingEvent(readScheduleEvents(rows, column - 1)) : null;
+      const displayEvents = events.map((event) => ({ ...event, isAccommodation: event === accommodation }));
+      const isFlightDay = displayEvents.some((event) => isFlightEvent(event) || /\b[A-Z]{2,3}\s*\d{2,5}\b|機場|空港|起飛|降落|航班|airport/i.test(event.text));
+      const title = index === 1 ? '抵達日本' : (totalColumns > 1 && index === totalColumns) ? '回程' : (place || '彈性安排');
+      const label = place || (index === 1 ? '起點' : index === totalColumns ? '踏上歸途' : '自由探索');
+      const tag = isFlightDay ? '航班日' : displayEvents.length ? '行程' : '待補';
+
+      const originMarkup = origin ? `<div class="day-origin"${scheduleMapAttribute(origin)}>
+        ${scheduleIcon('departure', '出發 · 前一晚住宿')}
+        <div class="day-origin-name">${linkMarkup({ text: scheduleAccommodationName(origin.text), url: origin.url })}</div>
+      </div>` : '';
+      const eventMarkup = displayEvents.map((event) => `
+            ${trafficNoteMarkup(event.note, traffic)}
+            <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}"${scheduleMapAttribute(event)}${event.isFlightMovement ? ' data-flight-movement' : ''}>
+              <div class="event-time">${escapeHtml(event.time)}</div>
+              <div class="event-text">${event.isJourney ? '<span class="journey-icon" aria-hidden="true">✈</span>' : ''}${linkMarkup({ text: event.isAccommodation ? scheduleAccommodationName(event.text) : event.text, url: event.url })}</div>
+              ${event.isAccommodation ? scheduleIcon('bed', '當晚住宿') : ''}
+            </div>`).join('');
+
+      return `<details class="day-card" id="trip-day-${index}"${isToday ? ' data-today="true" open' : ''}>
+        <summary class="day-label">
+          <div class="day-number">DAY ${String(index).padStart(2, '0')}</div>
+          <div class="day-date">${escapeHtml(date.monthDay)}${date.weekday ? `<span class="day-weekday">週${escapeHtml(date.weekday)}</span>` : ''}</div>
+          <div class="day-place">${escapeHtml(label)}</div>
+          <span class="day-summary-title">${escapeHtml(title)}</span>
+        </summary>
+        <div class="day-body">
+          <div class="day-title"><h3>${escapeHtml(title)}</h3><span class="tag${tag === '行程' ? ' day-itinerary-tag' : ''}">${escapeHtml(tag)}</span></div>
+          ${originMarkup || eventMarkup ? `<div class="events">${originMarkup}${eventMarkup}</div>` : ''}
+          ${eventMarkup ? '' : '<div class="empty-day">這一天還留著空白，給旅途一點隨興的空間。</div>'}
+        </div>
+      </details>`;
+    }
+
+    function detectScheduleColumns(rows) {
+      const headerRow = rows[0] || [];
+      const dayColumns = [];
+      for (let col = 1; col < headerRow.length; col += 1) {
+        if (cellText(headerRow[col])) {
+          dayColumns.push(col);
+        } else if (dayColumns.length > 0) {
+          break;
+        }
+      }
+      if (!dayColumns.length) {
+        const fallbackCount = Math.min(8, Math.max(1, (headerRow.length || 9) - 1));
+        for (let col = 1; col <= fallbackCount; col += 1) dayColumns.push(col);
+      }
+      const lastDayCol = dayColumns[dayColumns.length - 1];
+      let sideColumn = -1;
+      const maxCols = Math.max(...rows.map((row) => row?.length || 0), 0);
+      for (let col = lastDayCol + 1; col < maxCols; col += 1) {
+        if (cellText(headerRow[col])) continue;
+        if (rows.slice(1).some((row) => cellText(row?.[col]))) {
+          sideColumn = col;
+          break;
+        }
+      }
+      return { dayColumns, sideColumn };
+    }
+
+    function renderSchedule(rows, traffic = []) {
+      const { dayColumns, sideColumn } = detectScheduleColumns(rows);
+      const firstDate = parseDate(cellText(rows[0]?.[dayColumns[0]]));
+      const lastDate = parseDate(cellText(rows[0]?.[dayColumns[dayColumns.length - 1]]));
+      const dateRange = firstDate.full && lastDate.full && firstDate.full !== lastDate.full
+        ? `${firstDate.full} — ${lastDate.full}`
+        : firstDate.full;
+      document.getElementById('trip-dates').textContent = dateRange;
+      document.getElementById('schedule-grid').innerHTML = dayColumns.map((column, index) =>
+        scheduleCard(rows, column, index + 1, dayColumns.length, traffic)
+      ).join('');
+      initializeTrafficImages();
+
+      if (sideColumn < 0) {
+        document.getElementById('schedule-notes').innerHTML = '';
+        return;
+      }
+
+      const sidePlace = cellText(rows[1]?.[sideColumn]);
+      const sideItems = [];
+      for (let rowIndex = 2; rowIndex < rows.length; rowIndex += 1) {
+        const cell = rows[rowIndex]?.[sideColumn];
+        if (Number.isInteger(cell?.mergeStartRow) && rowIndex > cell.mergeStartRow) continue;
+        if (cellText(cell)) sideItems.push(cell);
+      }
+
+      if (!sidePlace && !sideItems.length) {
+        document.getElementById('schedule-notes').innerHTML = '';
+        return;
+      }
+
+      document.getElementById('schedule-notes').innerHTML = `<div class="note-card" style="margin-top: 18px;">
+        <h3>${escapeHtml(sidePlace || '其他景點備忘')}</h3>
+        <p>先收藏起來，留給旅途中的自由時光。</p>
+        <div class="chip-list">${sideItems.map((cell) => `<span class="place-chip">${linkMarkup(cell)}</span>`).join('')}</div>
+      </div>`;
+    }
+  </script>

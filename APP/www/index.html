@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f6f8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="旅程書櫃">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <title>旅程書櫃</title>
+  <link rel="stylesheet" href="./css/shell.css">
+</head>
+<body>
+  <div id="shell-root" class="shell-root">
+    <header class="shell-bar">
+      <div class="shell-bar-left">
+        <button type="button" id="shell-open-shelf-btn" class="shell-btn" aria-haspopup="dialog">☰ 旅程書櫃</button>
+        <span id="shell-active-title" class="shell-active-title">尚未選擇旅程</span>
+      </div>
+      <div class="shell-bar-right">
+        <button type="button" id="shell-status" class="shell-status" hidden></button>
+        <button type="button" id="shell-sync-btn" class="shell-btn" hidden>同步更新</button>
+        <button type="button" id="shell-hide-bar-btn" class="shell-btn icon-only" title="隱藏頂部工具列" aria-label="隱藏頂部工具列">⤢</button>
+      </div>
+    </header>
+    <main class="shell-stage">
+      <iframe id="trip-frame" class="shell-frame" title="旅程內容"></iframe>
+      <div id="shell-overlay" class="shell-overlay" hidden>
+        <div class="shell-overlay-card">
+          <h2 id="shell-overlay-title">尚未加入旅程</h2>
+          <p id="shell-overlay-message">這個 APP 外殼不包含任何固定樣式。請打開「旅程書櫃」，加入任一個附帶 AppBridge.gs 的 GAS 網址或網頁連結。</p>
+          <div class="shell-overlay-actions">
+            <button type="button" id="shell-overlay-open-shelf" class="shell-btn primary">打開旅程書櫃</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <button type="button" id="shell-restore-btn" class="shell-restore-btn" hidden aria-label="顯示旅程工具列">☰ 書櫃</button>
+
+  <dialog id="shelf-dialog" class="shelf-dialog" aria-labelledby="shelf-dialog-title">
+    <div class="shelf-head">
+      <h2 id="shelf-dialog-title">旅程書櫃</h2>
+      <button type="button" id="shelf-close-btn" class="shell-btn icon-only" aria-label="關閉" autofocus>×</button>
+    </div>
+    <div class="shelf-body">
+      <section class="shelf-section">
+        <h3>已加入的旅程</h3>
+        <div id="shelf-list" class="shelf-list"></div>
+      </section>
+
+      <section class="shelf-section">
+        <h3>加入新旅程</h3>
+        <div class="shelf-tabs" role="group" aria-label="旅程來源類型">
+          <button type="button" class="shelf-tab" data-add-type="gas-bundle" aria-pressed="true">GAS 專案（AppBridge）</button>
+          <button type="button" class="shelf-tab" data-add-type="web-url" aria-pressed="false">一般網頁網址</button>
+        </div>
+        <p id="trip-type-gas-hint" class="shelf-hint">在該旅程的 GAS 專案貼上 <code>APP/gas-bridge/AppBridge.gs</code> 並更新部署，APP 就會直接載入該旅程自己的完整版面、CSS 與插畫（無 Google 警告條，支援離線）。</p>
+        <p id="trip-type-web-hint" class="shelf-hint" hidden>直接嵌入靜態網頁（例如 Cloudflare Pages / GitHub Pages），或是已設定 <code>ALLOWALL</code> 的網頁網址。</p>
+        <form id="shelf-add-form" class="shelf-form">
+          <div class="shelf-field">
+            <label id="trip-url-label" for="trip-url-input">GAS 網頁應用程式網址（.../exec）</label>
+            <input id="trip-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" required>
+          </div>
+          <div class="shelf-field">
+            <label for="trip-name-input">顯示名稱（選填，可自動讀取網頁標題）</label>
+            <input id="trip-name-input" type="text" placeholder="例如：名古屋滑雪手帖" autocomplete="off">
+          </div>
+          <div id="trip-token-field" class="shelf-field">
+            <label for="trip-token-input">Bridge Token（若 GAS 未設密碼可留空）</label>
+            <input id="trip-token-input" type="password" placeholder="選填" autocomplete="off">
+          </div>
+          <div class="shelf-actions">
+            <button type="button" id="trip-test-btn" class="shell-btn">測試連線</button>
+            <button type="submit" class="shell-btn primary">加入並開啟</button>
+          </div>
+          <p id="shelf-inline-status" class="shelf-inline-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="shelf-section">
+        <h3>測試外殼（兩種完全不同風格的旅程範例）</h3>
+        <p class="shelf-hint">用來體驗同一個無風格 APP 外殼如何承載完全不同的旅程版面與視覺設計。</p>
+        <div class="shelf-actions">
+          <button type="button" class="shell-btn" data-load-demo="winter-deck">範例 A：冬旅手帖牌組</button>
+          <button type="button" class="shell-btn" data-load-demo="sakura-editorial">範例 B：春櫻雜誌排版</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <script src="./js/offline-cache.js"></script>
+  <script src="./js/trip-store.js"></script>
+  <script src="./js/demo-bundles.js"></script>
+  <script src="./js/bridge-host.js"></script>
+  <script src="./js/shell-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,326 @@
+  <script>
+    function mapRouteLocation(url) {
+      try {
+        var parsed = new URL(url);
+        if (!/^(?:www\.|maps\.)?google\.(?:com|co\.jp|com\.tw)$/i.test(parsed.hostname)) return null;
+        var decoded = decodeURIComponent(parsed.href);
+        var query = parsed.searchParams.get('query') || parsed.searchParams.get('q') || '';
+        var embeddedId = decoded.match(/!1s(ChI[\w-]+)(?:!|\?|&|$)/);
+        var placeId = parsed.searchParams.get('query_place_id') || (embeddedId ? embeddedId[1] : '');
+        if (query.startsWith('place_id:')) {
+          placeId = query.slice(9);
+          query = '';
+        }
+        // !3d/!4d identify the place; @ coordinates are only the camera center.
+        var point = decoded.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+          || decodeURIComponent(parsed.pathname).match(/\/place\/(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:\/|$)/);
+        var coordinates = point ? point[1] + ',' + point[2] : '';
+        if (placeId) return { value: coordinates || query, placeId: placeId };
+        if (coordinates) return { value: coordinates };
+        if (query && !/^https?:/i.test(query)) return { value: query };
+      } catch (error) { /* An unresolved link is not a usable route endpoint. */ }
+      return null;
+    }
+
+    function normalizeLocationName(value) {
+      return String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+
+    function buildTripLocationIndex(data) {
+      const resolvedUrls = new Map((data.mapLocations || []).map((location) => [
+        location.originalUrl || location.url, location.url
+      ]));
+      const parsedUrls = new Map();
+      const isHeading = (name) => /^(名稱|餐廳|餐廳名稱|店名|住宿|飯店|旅館|飯店名稱|住宿名稱|name|restaurant|hotel|hotels|hotel name)$/i.test(name);
+      function fromRows(rows, isSpot) {
+        const index = new Map();
+        rows.forEach((row) => {
+          const name = cellText(row[0]) || (!isSpot ? cellText(row[1]) : '');
+          if (!name || isHeading(name)) return;
+          // A spot row containing only its first column is a group heading.
+          if (isSpot && !cellText(row[1]) && !mapCellUrl(row[0]) && !mapCellUrl(row[1]) && !cellUrl(row[0]) && !cellUrl(row[1]) && !cellText(row[2])) return;
+          const chipUrl = isSpot && (mapCellUrl({ mapUrl: row[1]?.mapUrl }) || mapCellUrl({ mapUrl: row[0]?.mapUrl }));
+          const originalUrl = chipUrl || mapCellUrl(row[1]) || mapCellUrl(row[0]);
+          const url = resolvedUrls.get(originalUrl) || originalUrl;
+          if (!parsedUrls.has(url)) parsedUrls.set(url, mapRouteLocation(url));
+          const location = { name, url: originalUrl, endpoint: parsedUrls.get(url), isSpot };
+          const alias = cellText(row[1]);
+          [name, alias && !/^https?:\/\//i.test(alias) && !isHeading(alias) ? alias : ''].forEach((key) => {
+            key = normalizeLocationName(key);
+            if (!key) return;
+            const existing = index.get(key);
+            if (!existing || (!existing.endpoint && location.endpoint) || (!existing.url && location.url)) index.set(key, location);
+          });
+        });
+        return index;
+      }
+      const sources = (data.spotSheets || []).map((sheet) => fromRows(sheet.rows || [], true));
+      sources.push(fromRows(data.food || [], false));
+      sources.push(fromRows(data.hotel || [], false));
+      const index = new Map();
+      sources.forEach((source) => source.forEach((location, key) => {
+        const existing = index.get(key);
+        // A name registered as a spot uses the location from its spot sheet.
+        if (!existing || (existing.isSpot === location.isSpot &&
+          ((!existing.endpoint && location.endpoint) || (!existing.url && location.url)))) index.set(key, location);
+      }));
+      return index;
+    }
+
+    function getTripLocation(name) {
+      return window.TRIP_LOCATION_INDEX?.get(normalizeLocationName(name));
+    }
+
+    function canResolveRouteLocation(location) {
+      return Boolean(location?.endpoint || /^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(location?.url || ''));
+    }
+
+    function routeUrl(origin, destination) {
+      const start = origin.location?.endpoint;
+      const end = destination.location?.endpoint;
+      if (!start || !end) return null;
+      const params = new URLSearchParams({
+        api: '1', origin: start.value || origin.name,
+        destination: end.value || destination.name, travelmode: 'transit'
+      });
+      if (start?.placeId) params.set('origin_place_id', start.placeId);
+      if (end?.placeId) params.set('destination_place_id', end.placeId);
+      return 'https://www.google.com/maps/dir/?' + params.toString();
+    }
+
+    function setRouteLink(link, origin, destination) {
+      const compact = link.classList.contains('traffic-map-link');
+      const labelNode = link.querySelector('.route-link-label');
+      const label = labelNode.textContent;
+      const stops = [origin, destination];
+      const locations = stops.map(stop => stop.location);
+      const url = routeUrl(origin, destination);
+      if (url) {
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      } else if (locations.every(canResolveRouteLocation)) {
+        link.setAttribute('role', 'button');
+        link.tabIndex = 0;
+        link.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            link.click();
+          }
+        });
+        link.addEventListener('click', function (event) {
+          if (link.hasAttribute('href')) return;
+          event.preventDefault();
+          if (link.getAttribute('aria-busy') === 'true') return;
+          const routeWindow = window.open('about:blank', '_blank');
+          if (routeWindow) routeWindow.opener = null;
+          labelNode.textContent = compact ? '查詢中…' : '正在取得路線…';
+          link.setAttribute('aria-busy', 'true');
+          const fail = function (error) {
+            if (routeWindow && !routeWindow.closed) routeWindow.close();
+            link.removeAttribute('aria-busy');
+            labelNode.textContent = compact ? '重試地圖 ↗' : label + '（無法取得位置，點此重試）';
+            link.title = error?.message || '請確認景點或餐廳的地圖連結。';
+          };
+          const pendingUrls = [...new Set(locations.filter(location => !location.endpoint).map(location => location.url))];
+          try {
+            google.script.run.withSuccessHandler(function (resolvedLocations) {
+              try {
+                resolvedLocations.forEach(function (resolved) {
+                  const endpoint = mapRouteLocation(resolved.url);
+                  for (const location of locations) {
+                    if (location.url === resolved.originalUrl) location.endpoint = endpoint;
+                  }
+                  window.TRIP_LOCATION_INDEX?.forEach(location => {
+                    if (location.url === resolved.originalUrl) location.endpoint = endpoint;
+                  });
+                });
+                const resolvedRoute = routeUrl(origin, destination);
+                if (!resolvedRoute) throw new Error('地圖連結中找不到可用的位置。');
+                link.removeAttribute('aria-busy');
+                link.removeAttribute('role');
+                link.removeAttribute('title');
+                labelNode.textContent = label;
+                link.href = resolvedRoute;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                if (routeWindow && !routeWindow.closed) routeWindow.location.replace(resolvedRoute);
+                else labelNode.textContent = compact ? label : label + '（路線已就緒，點此開啟）';
+              } catch (error) { fail(error); }
+            }).withFailureHandler(fail).resolveMapLocations(pendingUrls);
+          } catch (error) { fail(error); }
+        });
+      } else {
+        const missing = [...new Set(stops.filter(stop => !canResolveRouteLocation(stop.location)).map(stop => stop.name))];
+        link.removeAttribute('href');
+        link.setAttribute('aria-disabled', 'true');
+        link.title = '無法取得地圖位置：' + missing.join('、');
+        labelNode.textContent = compact ? '無位置資料'
+          : label + (window.TRIP_MAP_DATA_ERROR ? '（地圖資料未載入）' : '（無法取得位置）');
+        link.setAttribute('aria-label', labelNode.textContent + '。' + link.title);
+      }
+    }
+
+    // Called once after each completed trip render.
+    const initializeTripMaps = (function () {
+      var mapSequence = 0;
+
+      function plainName(element) {
+        return Array.from(element.childNodes).filter(function (node) {
+          return !node.hasAttribute || !node.hasAttribute('data-trip-map');
+        }).map(function (node) { return node.textContent; }).join(' ').trim();
+      }
+
+      function addDayRoutes() {
+        const directLocations = new Map();
+        function routeStop(row, nameElement) {
+          const name = plainName(nameElement);
+          const indexed = getTripLocation(name);
+          if (indexed?.isSpot) return { name, location: indexed };
+          const url = row.dataset.mapUrl;
+          if (url && !directLocations.has(url)) directLocations.set(url, { url, endpoint: mapRouteLocation(url) });
+          const direct = directLocations.get(url);
+          return { name, location: canResolveRouteLocation(direct) ? direct : indexed };
+        }
+        function createDayRoute(label, accessibleLabel) {
+          var link = document.createElement('a');
+          link.className = 'transit-route';
+          link.setAttribute('aria-label', accessibleLabel);
+          link.innerHTML = scheduleIcon('map');
+          var text = document.createElement('span');
+          text.className = 'route-link-label';
+          text.textContent = label;
+          link.appendChild(text);
+          return link;
+        }
+        function trafficBefore(event) {
+          var node = event.previousElementSibling;
+          var traffic = null;
+          while (node?.classList.contains('schedule-traffic')) {
+            traffic = node;
+            node = node.previousElementSibling;
+          }
+          return traffic;
+        }
+        document.querySelectorAll('.day-card').forEach(function (day) {
+          const originRow = day.querySelector('.day-origin');
+          let previous = originRow ? routeStop(originRow, originRow.querySelector('.day-origin-name')) : null;
+          day.querySelectorAll('.event').forEach(function (event, index) {
+            if (event.hasAttribute('data-flight-movement')) {
+              previous = null;
+              return;
+            }
+            const origin = previous;
+            const destination = routeStop(event, event.querySelector('.event-text'));
+            previous = destination;
+            const lodging = event.classList.contains('accommodation-event');
+            if (!origin || (!index && lodging)) return;
+            const traffic = lodging ? null : trafficBefore(event);
+            const target = traffic?.querySelector('.traffic-map-slot') || event;
+            if (target.querySelector('.transit-route')) return;
+            const label = lodging ? '前往住宿 ↗' : '地圖導引 ↗';
+            const link = createDayRoute(label, '查看 ' + origin.name + ' 到 ' + destination.name + ' 的大眾運輸路線');
+            if (traffic) link.classList.add('traffic-map-link');
+            setRouteLink(link, origin, destination);
+            target.appendChild(link);
+          });
+        });
+      }
+
+      // Place previews always expand inline, independently of route endpoints.
+      function addPlaceMapToggles() {
+        var places = document.querySelectorAll('.spot-list .spot-name, .food-name');
+        places.forEach(function (place) {
+          try {
+            var isFood = place.classList.contains('food-name');
+            var target = place.closest(isFood ? '.food-row' : 'li');
+            if (!target || target.querySelector('[data-trip-map]')) return;
+            var name = Array.from(place.childNodes).filter(function (node) {
+              return node.nodeType === 3;
+            }).map(function (node) { return node.textContent; }).join('').trim();
+            if (isFood) name = plainName(place);
+            else name = place.dataset.spotName || name || (place.querySelector('.spot-en')?.textContent || '').trim();
+            if (isFood && /^(名稱|餐廳|餐廳名稱|店名|name|restaurant)$/i.test(name)) return;
+            if (!name) return;
+            var panel = document.createElement('div');
+            panel.className = 'event-map spot-map';
+            panel.setAttribute('data-trip-map', 'true');
+            panel.id = 'trip-map-' + (++mapSequence);
+            panel.hidden = true;
+            var frame = document.createElement('iframe');
+            frame.title = name + ' Google Maps';
+            frame.loading = 'lazy';
+            frame.referrerPolicy = 'no-referrer-when-downgrade';
+            frame.allowFullscreen = true;
+            frame.dataset.mapSrc = 'https://www.google.com/maps?q=' + encodeURIComponent(name + ' 日本') + '&output=embed&hl=zh-TW';
+            panel.appendChild(frame);
+            var link = document.createElement('a');
+            const linkedPlace = mapCellUrl({ mapUrl: place.dataset.mapUrl });
+            link.href = linkedPlace || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' 日本');
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = '在 Google Maps 開啟';
+            link.title = '在 Google Maps ' + (linkedPlace ? '開啟：' : '搜尋：') + name;
+            link.setAttribute('aria-label', link.title);
+            panel.appendChild(link);
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'map-toggle';
+            button.setAttribute('data-trip-map', 'true');
+            button.setAttribute('aria-controls', panel.id);
+            button.setAttribute('aria-expanded', 'false');
+            button.innerHTML = scheduleIcon('pin');
+            button.title = '顯示地圖：' + name;
+            button.setAttribute('aria-label', button.title);
+            var expanded = false;
+            var animation = null;
+            button.addEventListener('click', function () {
+              var startHeight = panel.hidden ? 0 : panel.getBoundingClientRect().height;
+              var startOpacity = panel.hidden ? 0 : Number(getComputedStyle(panel).opacity);
+              var startMargin = panel.hidden ? -12 : parseFloat(getComputedStyle(panel).marginTop);
+              expanded = !expanded;
+              if (animation) {
+                animation.onfinish = null;
+                animation.cancel();
+                animation = null;
+              }
+              button.title = (expanded ? '隱藏地圖：' : '顯示地圖：') + name;
+              button.setAttribute('aria-label', button.title);
+              button.setAttribute('aria-expanded', String(expanded));
+              panel.inert = !expanded;
+              if (expanded && frame.dataset.mapSrc) {
+                frame.src = frame.dataset.mapSrc;
+                delete frame.dataset.mapSrc;
+              }
+              if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !panel.animate) {
+                panel.hidden = !expanded;
+                panel.style.overflow = '';
+                return;
+              }
+              panel.hidden = false;
+              var endHeight = expanded ? panel.getBoundingClientRect().height : 0;
+              panel.style.overflow = 'hidden';
+              animation = panel.animate([
+                { height: startHeight + 'px', opacity: startOpacity, marginTop: startMargin + 'px' },
+                { height: endHeight + 'px', opacity: expanded ? 1 : 0, marginTop: expanded ? '0px' : '-12px' }
+              ], { duration: 260, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+              animation.onfinish = function () {
+                panel.hidden = !expanded;
+                panel.style.overflow = '';
+                animation = null;
+              };
+            });
+            target.appendChild(button);
+            target.classList.add('has-map');
+            target.appendChild(panel);
+          } catch (error) {
+            console.warn('略過地圖按鈕：', error);
+          }
+        });
+      }
+      return function initializeTripMaps() {
+        try { addDayRoutes(); } catch (error) { console.warn('交通路線未啟用：', error); }
+        try { addPlaceMapToggles(); } catch (error) { console.warn('小地圖未啟用：', error); }
+      };
+    })();
+  </script>
