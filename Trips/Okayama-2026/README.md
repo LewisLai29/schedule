@@ -48,4 +48,14 @@ Apps Script 執行記錄會標示 `Sheets API batch` 或 `compatibility reader` 
 
 此次效能修改及清理需同步更新 `Code.gs`、`App.html`、`TripRenderer.html` 與 `Styles.html`，再更新部署版本。
 
+## 放入旅程書櫃 APP（AppBridge）
+
+`Code.gs` 已內建 AppBridge（支援 `?appBridge=ping|bundle|rpc`）與景點儲存格圖片備援端點 `getTripImage()`，不影響原本的 GAS 網頁直接開啟；請**不要**在同一個 Apps Script 專案重複加入 `APP/gas-bridge/AppBridge.gs`，以免常數名稱重複宣告。
+
+1. 在 Apps Script 編輯器更新 `Code.gs`、`SpotGallery.html` 與 `SpotGalleryStyles.html`。
+2. 點右上角 **「部署 → 管理部署作業 → 編輯（鉛筆）→ 版本選『建立新版本』→ 部署」**（執行身分：我，誰可以存取：所有人）。
+3. 打開旅程書櫃 APP → 點左側「旅程書櫃」書籤耳 → 貼上岡山 GAS 的 `/exec` 網址 → 按「測試連線」確認出現 `岡山保佑一定好天氣` → 按「加入並開啟」。
+
+本機測試指令：`node tests/app-bridge.test.cjs`。
+
 API 參考：[多範圍讀取與欄位篩選](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get)、[儲存格回應格式](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells)、[CellImage](https://developers.google.com/apps-script/reference/spreadsheet/cell-image)。

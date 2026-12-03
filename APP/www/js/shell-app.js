@@ -15,6 +15,8 @@
   let isAddSheetOpen = false;
   let openMenuTripId = '';
   let toastTimer = null;
+  let manualTypingEnabled = false;
+  let isPastingClipboard = false;
 
   const frame = document.getElementById('trip-frame');
   const bookmarkTab = document.getElementById('shell-bookmark-tab');
@@ -84,6 +86,7 @@
 
   function openAddSheet() {
     openMenuTripId = '';
+    setUrlManualTyping(false);
     renderShelfList();
     setInlineFeedback(document.getElementById('shelf-inline-status'), '');
     isAddSheetOpen = true;
@@ -96,13 +99,12 @@
       addSheet.setAttribute('aria-hidden', 'false');
       addSheet.classList.add('is-open');
     }
-    setTimeout(() => {
-      document.getElementById('trip-url-input')?.focus({ preventScroll: true });
-    }, 140);
+    addSheetClose?.focus({ preventScroll: true });
   }
 
   function closeAddSheet({ reset = false } = {}) {
     isAddSheetOpen = false;
+    setUrlManualTyping(false);
     if (addSheet) {
       addSheet.classList.remove('is-open');
       addSheet.setAttribute('aria-hidden', 'true');
@@ -186,6 +188,67 @@
     if (overlayEl) overlayEl.hidden = true;
   }
 
+  function setUrlManualTyping(enabled) {
+    manualTypingEnabled = Boolean(enabled);
+    ['trip-url-input', 'empty-url-input'].forEach((id) => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      if (manualTypingEnabled) {
+        input.readOnly = false;
+        input.setAttribute('inputmode', 'url');
+      } else {
+        input.readOnly = true;
+        input.setAttribute('inputmode', 'none');
+      }
+    });
+    const toggleBtn = document.getElementById('shelf-keyboard-toggle');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-pressed', String(manualTypingEnabled));
+      toggleBtn.textContent = manualTypingEnabled ? '鎖定鍵盤' : '手動輸入';
+    }
+    const modeHint = document.getElementById('shelf-input-mode-hint');
+    if (modeHint) {
+      modeHint.textContent = manualTypingEnabled
+        ? '已開啟手動輸入（可叫出鍵盤）'
+        : '僅貼上模式（已阻擋鍵盤）';
+    }
+  }
+
+  async function readClipboardText() {
+    const capClipboard = window.Capacitor?.Plugins?.Clipboard;
+    if (typeof capClipboard?.read === 'function') {
+      const res = await capClipboard.read();
+      return String(res?.value ?? '');
+    }
+    if (navigator.clipboard?.readText) {
+      return String(await navigator.clipboard.readText());
+    }
+    throw new Error('clipboard-unavailable');
+  }
+
+  function attachVisualViewportSync() {
+    const syncVisualViewport = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      document.documentElement.style.setProperty('--shell-viewport-height', `${Math.round(vv.height)}px`);
+      document.documentElement.style.setProperty('--shell-viewport-top', `${Math.round(vv.offsetTop)}px`);
+    };
+    if (window.visualViewport) {
+      syncVisualViewport();
+      window.visualViewport.addEventListener('resize', syncVisualViewport);
+      window.visualViewport.addEventListener('scroll', syncVisualViewport);
+    }
+    ['shelf-add-form', 'empty-add-form'].forEach((formId) => {
+      document.getElementById(formId)?.addEventListener('focusin', (event) => {
+        const target = event.target;
+        if (target && target.tagName === 'INPUT' && !target.readOnly) {
+          setTimeout(() => {
+            target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }, 140);
+        }
+      });
+    });
+  }
   function escapeText(value) {
     return String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -531,29 +594,28 @@
   }
 
   async function handlePasteClick(inputEl, statusNode) {
-    if (!inputEl) return;
+    if (!inputEl || isPastingClipboard) return;
+    isPastingClipboard = true;
     try {
-      if (navigator.clipboard?.readText) {
-        const clip = await navigator.clipboard.readText();
-        const extracted = extractUrlFromText(clip);
-        if (extracted) {
-          inputEl.value = extracted;
-          setInlineFeedback(statusNode, '');
-          inputEl.focus();
-          return;
-        }
-        if (clip && clip.trim()) {
-          inputEl.value = clip.trim();
-          setInlineFeedback(statusNode, '');
-          inputEl.focus();
-          return;
-        }
+      const clip = await readClipboardText();
+      const extracted = extractUrlFromText(clip);
+      if (extracted) {
+        inputEl.value = extracted;
+        setInlineFeedback(statusNode, '已貼上網址', 'ok');
+        return;
       }
+      if (clip && clip.trim()) {
+        inputEl.value = clip.trim();
+        setInlineFeedback(statusNode, '已貼上網址', 'ok');
+        return;
+      }
+      setInlineFeedback(statusNode, '剪貼簿目前沒有文字內容', 'error');
     } catch (_err) {
-      // Clipboard access denied; focus input so user can paste directly.
+      setUrlManualTyping(true);
+      setInlineFeedback(statusNode, '無法自動讀取剪貼簿，已開啟手動輸入，請在輸入框內長按貼上', 'error');
+    } finally {
+      isPastingClipboard = false;
     }
-    inputEl.focus();
-    setInlineFeedback(statusNode, '請在輸入框內長按並選擇貼上網址');
   }
 
   function setSubmitLoading(btn, loading, idleLabel) {
@@ -589,7 +651,7 @@
     const url = extractUrlFromText(rawText);
     if (!url) {
       setInlineFeedback(statusNode, '請貼上有效的 http:// 或 https:// 旅程網址', 'error');
-      urlInput?.focus();
+      if (urlInput && !urlInput.readOnly) urlInput.focus();
       return;
     }
 
@@ -812,6 +874,25 @@
       );
     });
 
+    document.getElementById('shelf-keyboard-toggle')?.addEventListener('click', () => {
+      setUrlManualTyping(!manualTypingEnabled);
+      setInlineFeedback(document.getElementById('shelf-inline-status'), '');
+    });
+
+    document.getElementById('trip-url-input')?.addEventListener('click', (event) => {
+      const input = event.currentTarget;
+      if (!manualTypingEnabled && !input.value.trim()) {
+        handlePasteClick(input, document.getElementById('shelf-inline-status'));
+      }
+    });
+
+    document.getElementById('empty-url-input')?.addEventListener('click', (event) => {
+      const input = event.currentTarget;
+      if (!manualTypingEnabled && !input.value.trim()) {
+        handlePasteClick(input, document.getElementById('empty-inline-status'));
+      }
+    });
+
     document.getElementById('shelf-add-form')?.addEventListener('submit', (event) => {
       event.preventDefault();
       submitTripUrl({
@@ -928,6 +1009,8 @@
     BridgeHost.installMessageListener();
     registerServiceWorker();
     attachDeepLinks();
+    setUrlManualTyping(false);
+    attachVisualViewportSync();
     attachEvents();
 
     const imported = importFromUrl(location.href);

@@ -1,15 +1,17 @@
 const SPREADSHEET_ID = '1sJZjqZ60cUJrMvfbPUM6EwoG4wZf5S-BTWs_5or5yEw';
+const TRIP_TITLE = '岡山保佑一定好天氣';
 
 const SOURCE_RANGES = {
   schedule: { sheetName: 'schedule', range: 'A1:K100', rowCount: 100, columnCount: 11, expandMergedCells: true },
   food: { sheetName: 'food', range: 'A1:K100', rowCount: 100, columnCount: 11 },
 };
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.appBridge) return handleAppBridge_(e);
   return HtmlService
     .createTemplateFromFile('Index')
     .evaluate()
-    .setTitle('岡山保佑一定好天氣')
+    .setTitle(TRIP_TITLE)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -43,7 +45,7 @@ function getScheduleData() {
     console.info('schedule: compatibility reader', Date.now() - startedAt);
   }
   return {
-    schedule,
+    schedule: trimEmptyEdges_(schedule),
     updatedAt: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
   };
 }
@@ -175,16 +177,67 @@ function imageFormulaUrl_(formula) {
 // Native CellImage URLs are unavailable in Sheets API. Share the overlay
 // between both readers, keeping IMAGE formula URLs when content URLs are absent.
 function applyFirstColumnImages_(rows, sheet, firstRow = 1) {
+  if (!rows.length) return;
   const images = sheet.getRange(firstRow, 1, rows.length, 1).getValues();
   images.forEach((row, index) => {
     const value = row[0];
-    if (!value || value.valueType !== SpreadsheetApp.ValueType.IMAGE) return;
-    const imageUrl = value.getContentUrl() || rows[index][0].imageUrl || '';
-    if (/^https?:\/\//i.test(imageUrl)) {
-      rows[index][0] = { text: '', url: '', imageUrl,
-        imageAlt: value.getAltTextDescription() || value.getAltTextTitle() || '' };
+    if (!value || typeof value.getContentUrl !== 'function') return;
+    const cell = rows[index][0];
+    cell.imageRef = { sheet: sheet.getName(), row: firstRow + index, column: 1 };
+    try {
+      const imageUrl = value.getContentUrl() || cell.imageUrl || '';
+      if (/^https?:\/\//i.test(imageUrl)) {
+        cell.text = '';
+        cell.url = '';
+        cell.imageUrl = imageUrl;
+        cell.imageAlt = value.getAltTextDescription() || value.getAltTextTitle() || '';
+      }
+    } catch (error) {
+      // Keep the reference so the browser/APP can retry without losing the whole sheet.
+      console.warn('儲存格圖片讀取失敗：', sheet.getName(), firstRow + index, error.message || String(error));
     }
   });
+}
+
+// Re-read native images only after a browser load failure. Never accepts a URL
+// from the client: the image must belong to an allowed spot sheet cell in this workbook.
+function getTripImage(sheetName, rowNumber, columnNumber) {
+  if (typeof sheetName !== 'string' || !Number.isInteger(rowNumber) || rowNumber < 1) {
+    throw new Error('無效的圖片位置。');
+  }
+  if (!/spot$/i.test(sheetName.trim())) {
+    throw new Error('不支援的圖片工作表。');
+  }
+  const column = columnNumber === undefined ? 1 : columnNumber;
+  if (!Number.isInteger(column) || column !== 1) {
+    throw new Error('無效的圖片欄位。');
+  }
+  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(sheetName);
+  if (!sheet || rowNumber > sheet.getLastRow()) {
+    throw new Error('找不到圖片儲存格。');
+  }
+  const value = sheet.getRange(rowNumber, column).getValue();
+  if (!value || typeof value.getContentUrl !== 'function') {
+    throw new Error('此儲存格沒有儲存格內圖片。');
+  }
+  const url = value.getContentUrl();
+  if (!/^https:\/\//i.test(url)) {
+    throw new Error('無法取得圖片網址。');
+  }
+  const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (response.getResponseCode() !== 200) {
+    throw new Error('原圖讀取失敗，請確認執行帳號可存取試算表。');
+  }
+  const blob = response.getBlob();
+  const mime = String(blob.getContentType() || '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(png|jpeg|gif|webp|bmp|avif)$/.test(mime)) {
+    throw new Error('圖片來源未回傳可顯示的圖片。');
+  }
+  const bytes = blob.getBytes();
+  if (bytes.length > 8 * 1024 * 1024) {
+    throw new Error('圖片超過 8 MB，請縮小圖片後再試。');
+  }
+  return { dataUrl: 'data:' + mime + ';base64,' + Utilities.base64Encode(bytes) };
 }
 
 function mapChipUrl_(value) {
@@ -196,7 +249,7 @@ function mapChipUrl_(value) {
 }
 
 function trimEmptyEdges_(rows) {
-  const hasData = (cell) => cell.text || cell.url || cell.mapUrl || cell.imageUrl;
+  const hasData = (cell) => cell.text || cell.url || cell.mapUrl || cell.imageUrl || cell.imageRef;
   rows.forEach((row) => {
     while (row.length && !hasData(row[row.length - 1])) row.pop();
   });
@@ -261,11 +314,18 @@ function collectMapLocations_(spotSheets, hotelRows, foodRows = []) {
 // Resolve only the two endpoints requested by a route button.
 function resolveMapLocations(urls) {
   if (!Array.isArray(urls) || urls.length > 2) throw new Error('路線最多包含兩個位置。');
-  const cache = CacheService.getScriptCache();
+  let cache;
+  try { cache = CacheService.getScriptCache(); }
+  catch (error) { console.warn('地圖快取暫時無法使用：', error.message || String(error)); }
   return [...new Set(urls)].map((url) => {
     if (typeof url !== 'string' || !MAP_URL_PATTERN.test(url)) throw new Error('地圖連結格式不正確。');
     const key = 'map-url:v2:' + url;
-    let expanded = cache.get(key) || url;
+    const canCache = cache && key.length <= 250;
+    let expanded = url;
+    if (canCache) {
+      try { expanded = cache.get(key) || url; }
+      catch (error) { console.warn('地圖快取讀取失敗：', error.message || String(error)); }
+    }
     // Stop at the full Maps URL; fetching the Maps page itself is unnecessary.
     for (let hop = 0; hop < 5 && /^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded); hop += 1) {
       const response = UrlFetchApp.fetch(expanded, { followRedirects: false, muteHttpExceptions: true });
@@ -278,8 +338,9 @@ function resolveMapLocations(urls) {
       if (typeof next !== 'string' || !MAP_URL_PATTERN.test(next)) break;
       expanded = next;
     }
-    if (expanded !== url && !/^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded)) {
-      cache.put(key, expanded, 21600);
+    if (canCache && expanded !== url && !/^https:\/\/(?:maps\.app\.goo\.gl|goo\.gl)\//i.test(expanded)) {
+      try { cache.put(key, expanded, 21600); }
+      catch (error) { console.warn('地圖快取寫入失敗：', error.message || String(error)); }
     }
     return { originalUrl: url, url: expanded };
   });
@@ -422,4 +483,110 @@ function testRead() {
     mapLocations: data.mapLocations,
     updatedAt: data.updatedAt,
   }));
+}
+
+const APP_BRIDGE_VERSION = '1.0.0';
+const APP_BRIDGE_TOKEN = '';
+const APP_BRIDGE_ALLOWED_FUNCTIONS = [
+  'getScheduleData',
+  'getTripDetails',
+  'getTripData',
+  'resolveMapLocations',
+  'getTripImage',
+];
+
+function handleAppBridge_(e) {
+  try {
+    const params = (e && e.parameter) || {};
+    verifyAppBridgeToken_(params.token);
+
+    const action = String(params.appBridge || '').trim();
+    if (action === 'ping') {
+      return appBridgeJson_({
+        ok: true,
+        bridgeVersion: APP_BRIDGE_VERSION,
+        title: readAppBridgeTitle_(),
+      });
+    }
+
+    if (action === 'bundle') {
+      const output = doGet({});
+      if (!output || typeof output.getContent !== 'function') {
+        throw new Error('doGet() 未回傳有效的 HtmlOutput。');
+      }
+      const timeZone = typeof Session !== 'undefined' && Session.getScriptTimeZone
+        ? Session.getScriptTimeZone()
+        : 'Asia/Taipei';
+      const updatedAt = typeof Utilities !== 'undefined' && Utilities.formatDate
+        ? Utilities.formatDate(new Date(), timeZone, 'yyyy-MM-dd HH:mm')
+        : new Date().toISOString();
+      return appBridgeJson_({
+        ok: true,
+        bridgeVersion: APP_BRIDGE_VERSION,
+        title: (typeof output.getTitle === 'function' ? output.getTitle() : '') || '',
+        html: output.getContent(),
+        updatedAt,
+      });
+    }
+
+    if (action === 'rpc') {
+      const fnName = String(params.fn || '').trim();
+      if (!fnName || fnName.endsWith('_') || !APP_BRIDGE_ALLOWED_FUNCTIONS.includes(fnName)) {
+        throw new Error('不允許呼叫函式：' + fnName);
+      }
+      const fn = globalThis[fnName];
+      if (typeof fn !== 'function') {
+        throw new Error('找不到伺服器函式：' + fnName);
+      }
+      let args = [];
+      if (typeof params.args === 'string' && params.args.trim()) {
+        args = JSON.parse(params.args);
+        if (!Array.isArray(args)) {
+          throw new Error('args 參數必須為 JSON 陣列。');
+        }
+      }
+      const result = fn.apply(null, args);
+      return appBridgeJson_({ ok: true, result });
+    }
+
+    throw new Error('不支援的 appBridge 動作：' + action);
+  } catch (error) {
+    return appBridgeJson_({
+      ok: false,
+      error: error && error.message ? error.message : String(error || '未知錯誤'),
+    });
+  }
+}
+
+function readAppBridgeTitle_() {
+  if (TRIP_TITLE) return TRIP_TITLE;
+  try {
+    const output = doGet({});
+    if (output && typeof output.getTitle === 'function') {
+      return output.getTitle() || '';
+    }
+  } catch (_err) {
+    // Ignore errors during lightweight ping.
+  }
+  return '';
+}
+
+function verifyAppBridgeToken_(providedToken) {
+  let expected = APP_BRIDGE_TOKEN;
+  if (!expected && typeof PropertiesService !== 'undefined') {
+    try {
+      expected = PropertiesService.getScriptProperties().getProperty('APP_BRIDGE_TOKEN') || '';
+    } catch (_err) {
+      expected = '';
+    }
+  }
+  if (expected && String(providedToken || '') !== expected) {
+    throw new Error('AppBridge Token 驗證失敗。');
+  }
+}
+
+function appBridgeJson_(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
 }

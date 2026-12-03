@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'gua-shell-v9';
+const CACHE_VERSION = 'gua-shell-v10';
 
 const APP_SHELL_ASSETS = [
   './',

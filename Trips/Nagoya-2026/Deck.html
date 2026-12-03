@@ -9,7 +9,13 @@
   const tripCardFlips = new WeakMap();
   const tripSheetAnimations = new WeakMap();
   const tripDisclosureAnimations = new WeakMap();
-  const tripSheetCollapsed = 'inset(100% 0 0 round 18px 18px 0 0)';
+  const tripSheetSelector = '.deck-bottom-sheet, .deck-corner-sheet';
+  const tripSheetCollapsed = (dialog) => dialog.classList.contains('deck-corner-sheet')
+    ? 'inset(0 0 100% 100% round 18px)'
+    : 'inset(100% 0 0 round 18px 18px 0 0)';
+  const tripSheetExpanded = (dialog) => dialog.classList.contains('deck-corner-sheet')
+    ? 'inset(0 0 0 0 round 18px)'
+    : 'inset(0 0 0 0 round 18px 18px 0 0)';
   const dayIllustrationSubjects = [
     [/樂高樂園|レゴランド|LEGOLAND/i, ['day-02-legoland']],
     [/馬籠宿|妻籠宿|Magome|Tsumago/i, ['day-03-kiso']],
@@ -20,7 +26,7 @@
 
   function openTripDialog(dialog, resetScroll = true) {
     if (dialog.open) return;
-    const scroller = dialog.matches('.deck-flip-dialog, .deck-bottom-sheet') ? dialog.querySelector('.deck-dialog-body') : dialog;
+    const scroller = dialog.matches('.deck-flip-dialog, .deck-bottom-sheet, .deck-corner-sheet') ? dialog.querySelector('.deck-dialog-body') : dialog;
     dialog.showModal();
     if (resetScroll) scroller.scrollTop = 0;
   }
@@ -42,8 +48,8 @@
     }
     if (!deckMotionPreference.matches && dialog.animate) {
       const animation = dialog.animate([
-        { clipPath: tripSheetCollapsed },
-        { clipPath: getComputedStyle(dialog).clipPath }
+        { clipPath: tripSheetCollapsed(dialog) },
+        { clipPath: tripSheetExpanded(dialog) }
       ], { duration: 320, easing: 'cubic-bezier(.2,.76,.22,1)' });
       tripSheetAnimations.set(dialog, animation);
     }
@@ -59,7 +65,7 @@
     const { clipPath } = getComputedStyle(dialog);
     clearTripSheetMotion(dialog);
     dialog.classList.add('deck-sheet-closing');
-    const animation = dialog.animate([{ clipPath }, { clipPath: tripSheetCollapsed }], {
+    const animation = dialog.animate([{ clipPath: clipPath || tripSheetExpanded(dialog) }, { clipPath: tripSheetCollapsed(dialog) }], {
       duration: 200, easing: 'ease-in', fill: 'forwards'
     });
     tripSheetAnimations.set(dialog, animation);
@@ -182,7 +188,7 @@
   }
 
   function closeTripDialog(dialog) {
-    if (dialog.classList.contains('deck-bottom-sheet')) {
+    if (dialog.matches(tripSheetSelector)) {
       closeTripSheet(dialog);
       return;
     }
@@ -510,6 +516,33 @@
       });
       deck.selected = Math.max(0, deck.items.findIndex(({ node }) => node.dataset.today === 'true'));
       document.getElementById('deck-dates').textContent = document.getElementById('trip-dates').textContent;
+      const infoRange = document.getElementById('trip-info-range');
+      if (infoRange && deck.items.length) {
+        const title = infoRange.dataset.tripTitle || '';
+        infoRange.textContent = [title, `${deck.items.length} 天`].filter(Boolean).join(' · ');
+      }
+      const routeNode = document.getElementById('trip-route');
+      if (routeNode) {
+        const places = [];
+        deck.items.forEach(({ place }) => {
+          if (place && places.at(-1) !== place) places.push(place);
+        });
+        const nodes = [];
+        places.forEach((place, index) => {
+          if (index > 0) {
+            const sep = document.createElement('span');
+            sep.className = 'deck-route-sep';
+            sep.setAttribute('aria-hidden', 'true');
+            sep.textContent = '→';
+            nodes.push(sep);
+          }
+          const span = document.createElement('span');
+          span.textContent = place;
+          nodes.push(span);
+        });
+        routeNode.replaceChildren(...nodes);
+        routeNode.hidden = !places.length;
+      }
     } else if (key === 'spots') {
       deck.nodes = Array.from(deck.source.querySelectorAll('.spot-sheet'));
       deck.items = deck.nodes.map((node) => {
@@ -639,7 +672,7 @@
     const targetDeck = tripDecks.has(key) ? key : 'schedule';
     if (previousRoute !== null || targetDeck !== activeTripDeck || key.startsWith('trip-day-')) {
       document.querySelectorAll('.deck-dialog[open]').forEach((dialog) => {
-        if (dialog.classList.contains('deck-bottom-sheet')) clearTripSheetMotion(dialog);
+        if (dialog.matches(tripSheetSelector)) clearTripSheetMotion(dialog);
         dialog.close();
       });
     }
@@ -670,17 +703,21 @@
   tripNavigation.start(showTripDeckRoute);
 
   document.querySelectorAll('[data-open-dialog]').forEach((button) => {
-    button.addEventListener('click', () => openTripDialog(document.getElementById(button.dataset.openDialog)));
+    button.addEventListener('click', () => {
+      const dialog = document.getElementById(button.dataset.openDialog);
+      if (dialog.matches(tripSheetSelector)) openTripSheet(dialog);
+      else openTripDialog(dialog);
+    });
   });
   document.querySelectorAll('.deck-dialog').forEach((dialog) => {
     dialog.querySelector('[data-close-dialog]').addEventListener('click', () => closeTripDialog(dialog));
     dialog.addEventListener('cancel', (event) => {
-      if (!tripCardFlips.has(dialog) && !dialog.classList.contains('deck-bottom-sheet')) return;
+      if (!tripCardFlips.has(dialog) && !dialog.matches(tripSheetSelector)) return;
       event.preventDefault();
       closeTripDialog(dialog);
     });
     dialog.addEventListener('close', () => {
-      if (!dialog.open && dialog.classList.contains('deck-bottom-sheet')) {
+      if (!dialog.open && dialog.matches(tripSheetSelector)) {
         clearTripSheetMotion(dialog);
         dialog.querySelectorAll('.deck-detail-resizing').forEach((detail) => {
           detail.open = tripDisclosureAnimations.get(detail).opening;

@@ -71,7 +71,9 @@
       });
       const list = document.getElementById('trip-hotels');
       if (list) list.innerHTML = hotels.length
-        ? `<ul>${hotels.map(({ name, url }) => `<li>${linkMarkup({ text: name, url })}</li>`).join('')}</ul>`
+        ? `<ul>${hotels.map(({ name, url }) => `<li>${url
+          ? `<a class="deck-hotel-row" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(name)}</span><span class="deck-hotel-arrow" aria-hidden="true">地圖 ↗</span></a>`
+          : `<span class="deck-hotel-row is-static"><span>${escapeHtml(name)}</span></span>`}</li>`).join('')}</ul>`
         : '<p>尚未填寫住宿。</p>';
       return hotels;
     }
@@ -85,7 +87,10 @@
         status.textContent = data.trafficError;
         document.getElementById('schedule-notes').appendChild(status);
       }
-      document.getElementById('updated-at').textContent = data.updatedAt || '—';
+      const updated = data.updatedAt || '—';
+      document.getElementById('updated-at').textContent = updated;
+      const infoUpdated = document.getElementById('trip-info-updated');
+      if (infoUpdated) infoUpdated.textContent = updated;
     }
 
     function renderTripDetails(data) {

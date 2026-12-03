@@ -360,8 +360,12 @@ body {
   padding: 8px 6px 8px 0;
   color: var(--ink-olive);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   outline: none;
+}
+
+.url-input-box input[readonly] {
+  cursor: pointer;
 }
 
 .url-input-box input::placeholder {
@@ -406,7 +410,7 @@ body {
   background: var(--oat-bg);
   color: var(--ink-olive);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -460,12 +464,13 @@ body {
 
 .shelf-drawer {
   position: fixed;
-  top: 0;
-  bottom: 0;
+  top: var(--shell-viewport-top, 0px);
   left: 0;
   z-index: 50;
   width: min(88vw, 372px);
   max-width: 100%;
+  height: 100vh;
+  height: var(--shell-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
   padding-top: env(safe-area-inset-top, 0px);
@@ -988,4 +993,38 @@ body {
 .add-sheet-form {
   display: grid;
   gap: 12px;
+}
+
+.add-sheet-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.add-sheet-mode-hint {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.add-sheet-mode-toggle {
+  border: 0;
+  border-radius: 8px;
+  padding: 3px 8px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-sheet-mode-toggle:hover {
+  background: rgba(62, 59, 46, 0.06);
+  color: var(--ink-olive);
+}
+
+.add-sheet-mode-toggle[aria-pressed="true"] {
+  background: var(--oat-subtle);
+  color: var(--ink-olive);
 }

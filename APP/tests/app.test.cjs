@@ -288,7 +288,18 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   assert.ok(shellCss.includes('.tag-eyelet') && shellCss.includes('left: 50%') && shellCss.includes('translateX(-50%)'), 'Expected centered luggage-tag eyelet hole');
   assert.ok(shellJs.includes('openShelfDrawer'), 'Expected openShelfDrawer handler');
   assert.ok(shellJs.includes("bookmarkTab.addEventListener('click'"), 'Expected bookmark tab click handler');
-  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v9'"), 'Expected sw.js cache version bumped to v9');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v10'"), 'Expected sw.js cache version bumped to v10');
+
+  // 6. Verify Paste-First Cross-Platform Keyboard Blocking & Viewport Adaptation
+  assert.ok(indexHtml.includes('id="trip-url-input"') && indexHtml.includes('inputmode="none" readonly'), 'Expected readonly + inputmode="none" URL inputs');
+  assert.ok(indexHtml.includes('id="trip-paste-btn"') && indexHtml.includes('id="empty-paste-btn"'), 'Expected paste buttons on both add forms');
+  assert.ok(indexHtml.includes('id="shelf-keyboard-toggle"'), 'Expected manual typing fallback toggle');
+  assert.ok(shellCss.includes('font-size: 16px'), 'Expected 16px input font-size to prevent iOS auto-zoom');
+  assert.ok(shellCss.includes('--shell-viewport-height'), 'Expected visualViewport height CSS variable');
+  assert.ok(shellJs.includes('readClipboardText'), 'Expected readClipboardText helper');
+  assert.ok(shellJs.includes('setUrlManualTyping'), 'Expected setUrlManualTyping helper');
+  assert.ok(shellJs.includes('visualViewport'), 'Expected visualViewport listener');
+  assert.ok(!shellJs.includes("document.getElementById('trip-url-input')?.focus"), 'Expected openAddSheet not to auto-focus URL input');
 
   console.log('All Option-B Shell APP tests passed!');
 })().catch((err) => {

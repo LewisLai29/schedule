@@ -3,6 +3,8 @@
     .spot-sheet-images { display: flex; height: 280px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; border-radius: 12px; background: #f1f5f6; scrollbar-width: thin; }
     .spot-image-slide { display: flex; flex: 0 0 100%; min-width: 0; height: 100%; align-items: center; justify-content: center; scroll-snap-align: start; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
     .spot-sheet-image { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .spot-sheet-image[hidden] { display: none; }
+    .sheet-image-status { display: block; padding: 12px; color: var(--muted); font-size: .88rem; line-height: 1.6; }
     .spot-gallery-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .spot-gallery-hint { color: var(--muted); font-size: .78rem; }
     .spot-gallery-controls { display: flex; align-items: center; gap: 10px; margin-left: auto; }
