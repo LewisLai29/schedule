@@ -1,0 +1,923 @@
+<dialog id="trip-edit-drawer" class="trip-edit-drawer" aria-labelledby="trip-edit-drawer-title">
+  <div id="trip-edit-drawer-surface" class="trip-drawer-surface"></div>
+</dialog>
+<div id="trip-edit-toast" class="trip-edit-toast" role="status" aria-live="polite" hidden></div>
+<script>
+  (() => {
+    const drawer = document.getElementById('trip-edit-drawer');
+    const drawerSurface = document.getElementById('trip-edit-drawer-surface');
+    const toastEl = document.getElementById('trip-edit-toast');
+    let toastTimer = null;
+    // Single-session in-memory passcode: automatically locks when page/APP closes or reloads.
+    let unlockedPasscode = '';
+
+    function showEditToast(message) {
+      if (!toastEl || !message) return;
+      clearTimeout(toastTimer);
+      toastEl.textContent = message;
+      toastEl.hidden = false;
+      toastTimer = setTimeout(() => {
+        toastEl.hidden = true;
+        toastEl.textContent = '';
+      }, 2400);
+    }
+
+    function makeEl(tag, className, text) {
+      const el = document.createElement(tag);
+      el.setAttribute('data-edit-injected', 'true');
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function clearDialogInjections(dialog) {
+      if (!dialog) return;
+      dialog.querySelectorAll('[data-edit-injected="true"]').forEach((el) => el.remove());
+      dialog.querySelectorAll('.is-food-header').forEach((el) => el.classList.remove('is-food-header'));
+    }
+
+    function getTrafficList() {
+      const rows = window.__TRIP_STATE__?.scheduleData?.traffic || [];
+      return rows.map((row, idx) => ({
+        rowNumber: idx + 1,
+        title: cellText(row?.[0]),
+      })).filter((item) => item.title);
+    }
+
+    function applyUpdatedState(res) {
+      if (!res || typeof res !== 'object') return;
+      const savedDecks = [];
+      if (typeof tripDecks !== 'undefined') {
+        tripDecks.forEach((deck, key) => {
+          const scroller = deck.dialog.querySelector('.deck-dialog-body') || deck.dialog;
+          savedDecks.push({
+            key,
+            selected: deck.selected,
+            wasOpen: deck.dialog.open,
+            wasAll: !deck.dialog.classList.contains('deck-flip-dialog'),
+            scrollTop: scroller.scrollTop,
+          });
+        });
+      }
+
+      if (res.scheduleData && typeof renderTripSchedule === 'function') {
+        renderTripSchedule(res.scheduleData);
+        if (typeof refreshTripDeck === 'function') refreshTripDeck('schedule');
+      }
+      if (res.detailsData && typeof renderTripDetails === 'function') {
+        renderTripDetails(res.detailsData);
+        if (typeof refreshTripDeck === 'function') {
+          refreshTripDeck('spots');
+          refreshTripDeck('food');
+        }
+      }
+      if ((res.scheduleData || res.detailsData) && window.__TRIP_STATE__?.detailsData && typeof renderTripMaps === 'function') {
+        renderTripMaps(window.__TRIP_STATE__.detailsData);
+      }
+
+      if (res.settings) {
+        const title = String(res.settings.title || '').trim();
+        const subtitle = String(res.settings.subtitle || '').trim();
+        const flights = String(res.settings.flights || '').trim();
+        if (title) {
+          document.title = title;
+          const h1 = document.querySelector('.deck-trip-heading h1');
+          if (h1) h1.textContent = title;
+          const infoRange = document.getElementById('trip-info-range');
+          if (infoRange) {
+            infoRange.dataset.tripTitle = title;
+            const days = typeof tripDecks !== 'undefined' ? (tripDecks.get('schedule')?.items?.length || 0) : 0;
+            infoRange.textContent = [title, days ? `${days} 天` : ''].filter(Boolean).join(' · ');
+          }
+        }
+        const subSec = document.getElementById('trip-info-subtitle-section');
+        const subText = document.getElementById('trip-settings-subtitle');
+        if (subSec && subText) {
+          subText.textContent = subtitle;
+          subSec.hidden = !subtitle;
+        }
+        const flSec = document.getElementById('trip-info-flights-section');
+        const flText = document.getElementById('trip-settings-flights');
+        if (flSec && flText) {
+          flText.textContent = flights;
+          flSec.hidden = !flights;
+        }
+      }
+
+      savedDecks.forEach((st) => {
+        const deck = tripDecks.get(st.key);
+        if (!deck || !deck.items.length) return;
+        const nextIdx = Math.max(0, Math.min(st.selected, deck.items.length - 1));
+        selectTripDeckCard(deck, nextIdx, false);
+        if (st.wasOpen) {
+          showTripDeckDetail(deck, st.wasAll, null);
+          const scroller = deck.dialog.querySelector('.deck-dialog-body') || deck.dialog;
+          scroller.scrollTop = st.scrollTop;
+        }
+      });
+
+      refreshAllDialogEditUI();
+    }
+
+    function lockEditing({ silent = false } = {}) {
+      unlockedPasscode = '';
+      document.querySelectorAll('.deck-dialog.trip-editing').forEach((d) => {
+        d.classList.remove('trip-editing');
+        const btn = d.querySelector('.deck-edit-toggle');
+        if (btn) {
+          btn.setAttribute('aria-pressed', 'false');
+          btn.textContent = '✎';
+        }
+        clearDialogInjections(d);
+      });
+      if (!silent) showEditToast('已鎖定編輯');
+    }
+
+    function callVerifyPasscode(code) {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((res) => resolve(res))
+          .withFailureHandler((err) => reject(err instanceof Error ? err : new Error(String(err || '密碼驗證失敗'))))
+          .verifyEditPasscode(code);
+      });
+    }
+
+    function callWriteRpc(fnName, payload) {
+      const requestPayload = {
+        ...(payload && typeof payload === 'object' ? payload : {}),
+        passcode: unlockedPasscode,
+      };
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((res) => resolve(res))
+          .withFailureHandler((err) => {
+            const errorObj = err instanceof Error ? err : new Error(String(err || '寫入失敗'));
+            if (/密碼/.test(errorObj.message)) {
+              lockEditing({ silent: true });
+              drawer.close();
+              openPasscodeDrawer({
+                reasonMessage: '編輯密碼驗證失效，請重新輸入密碼後再儲存。',
+              });
+            }
+            reject(errorObj);
+          })
+          [fnName](requestPayload);
+      });
+    }
+
+    function openPasscodeDrawer({ reasonMessage = '', onUnlocked } = {}) {
+      openDrawer(`
+        <div class="trip-passcode-head">
+          <div class="trip-passcode-icon" aria-hidden="true">🔒</div>
+          <div style="flex:1;min-width:0;">
+            <h3 id="trip-edit-drawer-title" style="margin:0;font-size:1.1rem;color:var(--navy);">輸入旅程編輯密碼</h3>
+            <p class="trip-passcode-sub">本次開啟只需輸入一次，關閉或重新整理後自動上鎖</p>
+          </div>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        ${reasonMessage ? `<div class="trip-drawer-note">${escapeHtml(reasonMessage)}</div>` : ''}
+        <div class="trip-field">
+          <label for="edit-passcode-input">編輯密碼</label>
+          <div id="edit-passcode-wrap" class="trip-passcode-wrap">
+            <input id="edit-passcode-input" type="password" inputmode="text" autocomplete="off" placeholder="請輸入編輯密碼">
+            <button type="button" id="edit-passcode-eye" class="trip-eye-btn" aria-label="顯示或隱藏密碼">👁</button>
+          </div>
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          <span></span>
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-passcode-submit" class="trip-btn-primary">解鎖並編輯</button>
+          </div>
+        </div>
+      `, (root) => {
+        const inputEl = root.querySelector('#edit-passcode-input');
+        const wrapEl = root.querySelector('#edit-passcode-wrap');
+        const eyeBtn = root.querySelector('#edit-passcode-eye');
+        const errEl = root.querySelector('#edit-drawer-err');
+        const submitBtn = root.querySelector('#edit-passcode-submit');
+
+        setTimeout(() => inputEl?.focus(), 50);
+
+        eyeBtn.addEventListener('click', () => {
+          const show = inputEl.type === 'password';
+          inputEl.type = show ? 'text' : 'password';
+          eyeBtn.textContent = show ? '🙈' : '👁';
+        });
+
+        async function submitPasscode() {
+          const code = inputEl.value.trim();
+          if (!code) {
+            errEl.textContent = '請輸入編輯密碼。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          submitBtn.disabled = true;
+          submitBtn.textContent = '驗證中…';
+          try {
+            await callVerifyPasscode(code);
+            unlockedPasscode = code;
+            drawer.close();
+            if (typeof onUnlocked === 'function') onUnlocked();
+          } catch (error) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '解鎖並編輯';
+            errEl.textContent = error.message || '編輯密碼不正確，請再試一次。';
+            errEl.hidden = false;
+            wrapEl.classList.remove('is-shaking');
+            void wrapEl.offsetWidth;
+            wrapEl.classList.add('is-shaking');
+            inputEl.select();
+          }
+        }
+
+        submitBtn.addEventListener('click', submitPasscode);
+        inputEl.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            submitPasscode();
+          }
+        });
+      });
+    }
+
+    function openDrawer(markup, bindEvents) {
+      drawerSurface.innerHTML = markup;
+      const closeBtn = drawerSurface.querySelector('[data-close-edit-drawer]');
+      if (closeBtn) closeBtn.addEventListener('click', () => drawer.close());
+      if (typeof bindEvents === 'function') bindEvents(drawerSurface);
+      if (!drawer.open) drawer.showModal();
+    }
+
+    if (drawer) {
+      drawer.addEventListener('click', (event) => {
+        const { left, right, top, bottom } = drawer.getBoundingClientRect();
+        if (event.target === drawer && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom)) {
+          drawer.close();
+        }
+      });
+    }
+
+    function openScheduleEditDrawer(evEl) {
+      const row = Number(evEl.dataset.editRow);
+      const column = Number(evEl.dataset.editCol);
+      const rawText = evEl.dataset.editRaw || '';
+      const currentNote = evEl.dataset.editNote || '';
+      const currentUrl = evEl.dataset.editUrl || '';
+      const mapUrl = evEl.dataset.mapUrl || '';
+      const hMergeCols = Number(evEl.dataset.editHmergeCols || '1');
+      const hasSmartChipLink = Boolean(mapUrl && !currentUrl);
+      const trafficList = getTrafficList();
+
+      const matchedTraffic = trafficList.find((item) => {
+        const lines = currentNote.split(/\r?\n/).map((l) => l.trim());
+        return lines.includes(item.title) || lines.includes(`traffic ${item.rowNumber}`);
+      });
+
+      openDrawer(`
+        <div class="trip-drawer-head">
+          <h3 id="trip-edit-drawer-title">修改行程</h3>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        ${hMergeCols > 1 ? `<div class="trip-drawer-note">這晚住宿跨 ${hMergeCols} 天共用，修改後會一起更新這幾天。</div>` : ''}
+        ${hasSmartChipLink ? `<div class="trip-drawer-chip">
+          <label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="edit-preserve-map" checked style="width:16px;height:16px;">
+            <span>保留原本的 Google Maps 路線位置</span>
+          </label>
+        </div>` : ''}
+        <div class="trip-field">
+          <label for="edit-sched-text">行程內容（時間＋名稱）</label>
+          <input id="edit-sched-text" type="text" value="${escapeHtml(rawText)}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-sched-traffic">搭配交通筆記（選填）</label>
+          <select id="edit-sched-traffic">
+            <option value="">（不連結交通筆記）</option>
+            ${trafficList.map((item) => `<option value="${escapeHtml(item.title)}" ${matchedTraffic?.title === item.title ? 'selected' : ''}>${escapeHtml(item.title)}</option>`).join('')}
+            <option value="__NEW__">＋ 新增交通筆記...</option>
+          </select>
+        </div>
+        <div id="edit-new-traffic-wrap" class="trip-new-traffic-box" hidden>
+          <div class="trip-field">
+            <label for="edit-new-tr-title">新交通路線名稱</label>
+            <input id="edit-new-tr-title" type="text" placeholder="例如：名古屋站 → 高山">
+          </div>
+          <div class="trip-field">
+            <label for="edit-new-tr-desc">乘車說明</label>
+            <textarea id="edit-new-tr-desc" placeholder="班次、月台或購票提醒"></textarea>
+          </div>
+          <div class="trip-field">
+            <label for="edit-new-tr-link">時刻表／官網連結（選填）</label>
+            <input id="edit-new-tr-link" type="url" placeholder="https://...">
+          </div>
+        </div>
+        <div class="trip-field">
+          <label for="edit-sched-note">儲存格備註文字</label>
+          <input id="edit-sched-note" type="text" value="${escapeHtml(currentNote)}" placeholder="可留白或輸入交通筆記名稱">
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          <span></span>
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-sched-save" class="trip-btn-primary">儲存更新</button>
+          </div>
+        </div>
+      `, (root) => {
+        const trSel = root.querySelector('#edit-sched-traffic');
+        const newTrWrap = root.querySelector('#edit-new-traffic-wrap');
+        const noteInput = root.querySelector('#edit-sched-note');
+        const saveBtn = root.querySelector('#edit-sched-save');
+        const errEl = root.querySelector('#edit-drawer-err');
+
+        trSel.addEventListener('change', () => {
+          if (trSel.value === '__NEW__') {
+            newTrWrap.hidden = false;
+          } else {
+            newTrWrap.hidden = true;
+            noteInput.value = trSel.value;
+          }
+        });
+
+        saveBtn.addEventListener('click', async () => {
+          const text = root.querySelector('#edit-sched-text').value.trim();
+          if (!text) {
+            errEl.textContent = '請輸入行程內容。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          saveBtn.disabled = true;
+          saveBtn.textContent = '儲存中…';
+
+          try {
+            let finalNote = noteInput.value.trim();
+            if (trSel.value === '__NEW__') {
+              const newTitle = root.querySelector('#edit-new-tr-title').value.trim();
+              const newDesc = root.querySelector('#edit-new-tr-desc').value.trim();
+              const newLink = root.querySelector('#edit-new-tr-link').value.trim();
+              if (!newTitle) throw new Error('請輸入新交通路線名稱。');
+              await callWriteRpc('appendTrafficRow', { title: newTitle, desc: newDesc, linkUrl: newLink });
+              finalNote = newTitle;
+            }
+            const preserveLinkUrl = hasSmartChipLink
+              ? (root.querySelector('#edit-preserve-map')?.checked ? mapUrl : '')
+              : currentUrl;
+            const res = await callWriteRpc('updateScheduleCell', {
+              row,
+              column,
+              text,
+              note: finalNote,
+              preserveLinkUrl,
+            });
+            applyUpdatedState(res);
+            drawer.close();
+            showEditToast('行程已更新並同步至試算表');
+          } catch (error) {
+            errEl.textContent = error.message || '儲存失敗';
+            errEl.hidden = false;
+            saveBtn.disabled = false;
+            saveBtn.textContent = '儲存更新';
+          }
+        });
+      });
+    }
+
+    function openTrafficEditDrawer(info) {
+      openDrawer(`
+        <div class="trip-drawer-head">
+          <h3 id="trip-edit-drawer-title">修改交通筆記</h3>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        <div class="trip-field">
+          <label for="edit-tr-title">交通名稱</label>
+          <input id="edit-tr-title" type="text" value="${escapeHtml(info.title)}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-tr-desc">乘車說明</label>
+          <textarea id="edit-tr-desc">${escapeHtml(info.desc)}</textarea>
+        </div>
+        <div class="trip-field">
+          <label for="edit-tr-link">官網 / 時刻表連結（選填）</label>
+          <input id="edit-tr-link" type="url" value="${escapeHtml(info.linkUrl)}" placeholder="https://...">
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          <span></span>
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-tr-save" class="trip-btn-primary">儲存更新</button>
+          </div>
+        </div>
+      `, (root) => {
+        const saveBtn = root.querySelector('#edit-tr-save');
+        const errEl = root.querySelector('#edit-drawer-err');
+        saveBtn.addEventListener('click', async () => {
+          const title = root.querySelector('#edit-tr-title').value.trim();
+          const desc = root.querySelector('#edit-tr-desc').value.trim();
+          const linkUrl = root.querySelector('#edit-tr-link').value.trim();
+          if (!title) {
+            errEl.textContent = '交通名稱不可空白。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          saveBtn.disabled = true;
+          saveBtn.textContent = '儲存中…';
+          try {
+            const res = await callWriteRpc('updateTrafficRow', {
+              row: info.row,
+              title,
+              desc,
+              linkUrl,
+            });
+            applyUpdatedState(res);
+            drawer.close();
+            showEditToast('交通筆記已更新');
+          } catch (error) {
+            errEl.textContent = error.message || '儲存失敗';
+            errEl.hidden = false;
+            saveBtn.disabled = false;
+            saveBtn.textContent = '儲存更新';
+          }
+        });
+      });
+    }
+
+    function openSpotEditDrawer(info) {
+      const isNew = !info.row;
+      openDrawer(`
+        <div class="trip-drawer-head">
+          <h3 id="trip-edit-drawer-title">${isNew ? '新增景點' : '修改景點'}</h3>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        <div class="trip-field">
+          <label for="edit-sp-name">景點名稱</label>
+          <input id="edit-sp-name" type="text" value="${escapeHtml(info.name || '')}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-sp-en">英文名稱 / 地區補充（選填）</label>
+          <input id="edit-sp-en" type="text" value="${escapeHtml(info.en || '')}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-sp-note">備註（選填）</label>
+          <textarea id="edit-sp-note">${escapeHtml(info.note || '')}</textarea>
+        </div>
+        <div class="trip-field">
+          <label for="edit-sp-url">Google Maps 連結（選填）</label>
+          <input id="edit-sp-url" type="url" value="${escapeHtml(info.url || '')}" placeholder="https://maps.app.goo.gl/...">
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          ${!isNew ? '<button type="button" id="edit-sp-del" class="trip-btn-danger">刪除</button>' : '<span></span>'}
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-sp-save" class="trip-btn-primary">${isNew ? '新增景點' : '儲存更新'}</button>
+          </div>
+        </div>
+      `, (root) => {
+        const saveBtn = root.querySelector('#edit-sp-save');
+        const delBtn = root.querySelector('#edit-sp-del');
+        const errEl = root.querySelector('#edit-drawer-err');
+
+        if (delBtn) {
+          let confirmDelete = false;
+          delBtn.addEventListener('click', async () => {
+            if (!confirmDelete) {
+              confirmDelete = true;
+              delBtn.textContent = '確認刪除？';
+              return;
+            }
+            delBtn.disabled = true;
+            saveBtn.disabled = true;
+            try {
+              const res = await callWriteRpc('deleteSpotRow', { sheetName: info.sheetName, row: info.row });
+              applyUpdatedState(res);
+              drawer.close();
+              showEditToast('已刪除景點');
+            } catch (error) {
+              errEl.textContent = error.message || '刪除失敗';
+              errEl.hidden = false;
+              delBtn.disabled = false;
+              saveBtn.disabled = false;
+            }
+          });
+        }
+
+        saveBtn.addEventListener('click', async () => {
+          const name = root.querySelector('#edit-sp-name').value.trim();
+          const en = root.querySelector('#edit-sp-en').value.trim();
+          const note = root.querySelector('#edit-sp-note').value.trim();
+          const mapUrl = root.querySelector('#edit-sp-url').value.trim();
+          if (!name) {
+            errEl.textContent = '景點名稱不可空白。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          saveBtn.disabled = true;
+          saveBtn.textContent = '儲存中…';
+          try {
+            const res = await callWriteRpc(isNew ? 'appendSpotRow' : 'updateSpotRow', {
+              sheetName: info.sheetName,
+              ...(isNew ? {} : { row: info.row }),
+              name,
+              en,
+              note,
+              mapUrl,
+            });
+            applyUpdatedState(res);
+            drawer.close();
+            showEditToast(isNew ? '已新增景點' : '景點已更新');
+          } catch (error) {
+            errEl.textContent = error.message || '儲存失敗';
+            errEl.hidden = false;
+            saveBtn.disabled = false;
+            saveBtn.textContent = isNew ? '新增景點' : '儲存更新';
+          }
+        });
+      });
+    }
+
+    function openFoodEditDrawer(info) {
+      const isNew = !info.row;
+      openDrawer(`
+        <div class="trip-drawer-head">
+          <h3 id="trip-edit-drawer-title">${isNew ? '新增餐飲' : '修改餐飲'}</h3>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-name">餐廳名稱</label>
+          <input id="edit-fd-name" type="text" value="${escapeHtml(info.name || '')}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-col2">地區 / 分類（選填）</label>
+          <input id="edit-fd-col2" type="text" value="${escapeHtml(info.col2 || '')}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-note">備註（選填）</label>
+          <textarea id="edit-fd-note">${escapeHtml(info.note || '')}</textarea>
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-url">Google Maps / 官網連結（選填）</label>
+          <input id="edit-fd-url" type="url" value="${escapeHtml(info.url || '')}" placeholder="https://...">
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          ${!isNew ? '<button type="button" id="edit-fd-del" class="trip-btn-danger">刪除</button>' : '<span></span>'}
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-fd-save" class="trip-btn-primary">${isNew ? '新增餐飲' : '儲存更新'}</button>
+          </div>
+        </div>
+      `, (root) => {
+        const saveBtn = root.querySelector('#edit-fd-save');
+        const delBtn = root.querySelector('#edit-fd-del');
+        const errEl = root.querySelector('#edit-drawer-err');
+
+        if (delBtn) {
+          let confirmDelete = false;
+          delBtn.addEventListener('click', async () => {
+            if (!confirmDelete) {
+              confirmDelete = true;
+              delBtn.textContent = '確認刪除？';
+              return;
+            }
+            delBtn.disabled = true;
+            saveBtn.disabled = true;
+            try {
+              const res = await callWriteRpc('deleteFoodRow', { row: info.row });
+              applyUpdatedState(res);
+              drawer.close();
+              showEditToast('已刪除餐飲項目');
+            } catch (error) {
+              errEl.textContent = error.message || '刪除失敗';
+              errEl.hidden = false;
+              delBtn.disabled = false;
+              saveBtn.disabled = false;
+            }
+          });
+        }
+
+        saveBtn.addEventListener('click', async () => {
+          const name = root.querySelector('#edit-fd-name').value.trim();
+          const col2 = root.querySelector('#edit-fd-col2').value.trim();
+          const note = root.querySelector('#edit-fd-note').value.trim();
+          const mapUrl = root.querySelector('#edit-fd-url').value.trim();
+          if (!name) {
+            errEl.textContent = '餐廳名稱不可空白。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          saveBtn.disabled = true;
+          saveBtn.textContent = '儲存中…';
+          try {
+            const res = await callWriteRpc(isNew ? 'appendFoodRow' : 'updateFoodRow', {
+              ...(isNew ? {} : { row: info.row }),
+              name,
+              col2,
+              note,
+              mapUrl,
+            });
+            applyUpdatedState(res);
+            drawer.close();
+            showEditToast(isNew ? '已新增餐飲' : '餐飲已更新');
+          } catch (error) {
+            errEl.textContent = error.message || '儲存失敗';
+            errEl.hidden = false;
+            saveBtn.disabled = false;
+            saveBtn.textContent = isNew ? '新增餐飲' : '儲存更新';
+          }
+        });
+      });
+    }
+
+    function openSettingsEditDrawer() {
+      const currentTitle = document.querySelector('.deck-trip-heading h1')?.textContent?.trim() || document.title;
+      const currentSub = document.getElementById('trip-settings-subtitle')?.textContent?.trim() || '';
+      const currentFlights = document.getElementById('trip-settings-flights')?.textContent?.trim() || '';
+
+      openDrawer(`
+        <div class="trip-drawer-head">
+          <h3 id="trip-edit-drawer-title">修改旅程資訊</h3>
+          <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
+        </div>
+        <div class="trip-field">
+          <label for="edit-set-title">旅程標題</label>
+          <input id="edit-set-title" type="text" value="${escapeHtml(currentTitle)}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-set-sub">旅程簡介（選填）</label>
+          <input id="edit-set-sub" type="text" value="${escapeHtml(currentSub)}">
+        </div>
+        <div class="trip-field">
+          <label for="edit-set-flights">往返航班（選填）</label>
+          <input id="edit-set-flights" type="text" value="${escapeHtml(currentFlights)}">
+        </div>
+        <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
+        <div class="trip-drawer-footer">
+          <span></span>
+          <div class="trip-drawer-actions">
+            <button type="button" class="trip-btn-secondary" data-close-edit-drawer>取消</button>
+            <button type="button" id="edit-set-save" class="trip-btn-primary">儲存更新</button>
+          </div>
+        </div>
+      `, (root) => {
+        const saveBtn = root.querySelector('#edit-set-save');
+        const errEl = root.querySelector('#edit-drawer-err');
+        saveBtn.addEventListener('click', async () => {
+          const title = root.querySelector('#edit-set-title').value.trim();
+          const subtitle = root.querySelector('#edit-set-sub').value.trim();
+          const flights = root.querySelector('#edit-set-flights').value.trim();
+          if (!title) {
+            errEl.textContent = '旅程標題不可空白。';
+            errEl.hidden = false;
+            return;
+          }
+          errEl.hidden = true;
+          saveBtn.disabled = true;
+          saveBtn.textContent = '儲存中…';
+          try {
+            const res = await callWriteRpc('updateTripSettings', { title, subtitle, flights });
+            applyUpdatedState(res);
+            drawer.close();
+            showEditToast('旅程資訊已更新');
+          } catch (error) {
+            errEl.textContent = error.message || '儲存失敗';
+            errEl.hidden = false;
+            saveBtn.disabled = false;
+            saveBtn.textContent = '儲存更新';
+          }
+        });
+      });
+    }
+
+    function renderDayEditUI(dialog) {
+      clearDialogInjections(dialog);
+      if (!dialog.classList.contains('trip-editing')) return;
+
+      dialog.querySelectorAll('#schedule-grid .day-card').forEach((card) => {
+        const body = card.querySelector('.day-body');
+        if (!body) return;
+
+        const bar = makeEl('div', 'trip-edit-bar');
+        bar.appendChild(makeEl('span', '', '點選任一行程或交通筆記即可修改'));
+        const barActions = makeEl('div', 'trip-edit-bar-actions');
+        const lockBtn = makeEl('button', 'trip-lock-btn', '🔒 上鎖');
+        lockBtn.type = 'button';
+        lockBtn.addEventListener('click', () => lockEditing());
+        barActions.appendChild(lockBtn);
+        bar.appendChild(barActions);
+        body.insertBefore(bar, body.firstChild);
+
+        card.querySelectorAll('.event[data-edit-row]').forEach((evEl) => {
+          const pencil = makeEl('button', 'trip-row-pencil', '✎');
+          pencil.type = 'button';
+          pencil.setAttribute('aria-label', '編輯行程');
+          evEl.appendChild(pencil);
+
+          evEl.onclick = (event) => {
+            if (!dialog.classList.contains('trip-editing')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            openScheduleEditDrawer(evEl);
+          };
+        });
+
+        card.querySelectorAll('.schedule-traffic[data-traffic-row]').forEach((trEl) => {
+          const heading = trEl.querySelector('.traffic-heading');
+          if (!heading) return;
+          const trBtn = makeEl('button', 'trip-traffic-pencil', '✎ 改筆記');
+          trBtn.type = 'button';
+          trBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openTrafficEditDrawer({
+              row: Number(trEl.dataset.trafficRow),
+              title: trEl.dataset.trafficTitle || '',
+              desc: trEl.dataset.trafficDesc || '',
+              linkUrl: trEl.dataset.trafficLink || '',
+            });
+          });
+          heading.appendChild(trBtn);
+        });
+      });
+    }
+
+    function renderSpotEditUI(dialog) {
+      clearDialogInjections(dialog);
+      if (!dialog.classList.contains('trip-editing')) return;
+
+      dialog.querySelectorAll('#spot-groups .spot-sheet').forEach((sheetEl) => {
+        const sheetName = sheetEl.dataset.spotSheetName || `${sheetEl.querySelector('.spot-sheet-title')?.textContent?.trim() || 'Nagoya'} spot`;
+        const bar = makeEl('div', 'trip-edit-bar');
+        bar.appendChild(makeEl('span', '', '點選景點可修改或刪除'));
+        const barActions = makeEl('div', 'trip-edit-bar-actions');
+        const addBtn = makeEl('button', 'trip-edit-pill-btn', '＋ 新增景點');
+        addBtn.type = 'button';
+        addBtn.addEventListener('click', () => openSpotEditDrawer({ sheetName }));
+        const lockBtn = makeEl('button', 'trip-lock-btn', '🔒 上鎖');
+        lockBtn.type = 'button';
+        lockBtn.addEventListener('click', () => lockEditing());
+        barActions.append(addBtn, lockBtn);
+        bar.appendChild(barActions);
+
+        const groupsEl = sheetEl.querySelector('.spot-sheet-groups');
+        if (groupsEl && groupsEl.parentNode) {
+          groupsEl.parentNode.insertBefore(bar, groupsEl);
+        }
+
+        sheetEl.querySelectorAll('.spot-list > li[data-spot-row]').forEach((li) => {
+          const pencil = makeEl('button', 'trip-row-pencil', '✎');
+          pencil.type = 'button';
+          pencil.setAttribute('aria-label', '編輯景點');
+          li.appendChild(pencil);
+
+          li.onclick = (event) => {
+            if (!dialog.classList.contains('trip-editing')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            openSpotEditDrawer({
+              sheetName: li.dataset.spotSheet || sheetName,
+              row: Number(li.dataset.spotRow),
+              name: li.dataset.spotName || '',
+              en: li.dataset.spotEn || '',
+              note: li.dataset.spotNote || '',
+              url: li.dataset.spotUrl || '',
+            });
+          };
+        });
+      });
+    }
+
+    function renderFoodEditUI(dialog) {
+      clearDialogInjections(dialog);
+      if (!dialog.classList.contains('trip-editing')) return;
+
+      const foodContent = dialog.querySelector('#food-content');
+      if (!foodContent) return;
+
+      const bar = makeEl('div', 'trip-edit-bar');
+      bar.appendChild(makeEl('span', '', '點選餐廳可修改或刪除'));
+      const barActions = makeEl('div', 'trip-edit-bar-actions');
+      const addBtn = makeEl('button', 'trip-edit-pill-btn', '＋ 新增餐飲');
+      addBtn.type = 'button';
+      addBtn.addEventListener('click', () => openFoodEditDrawer({}));
+      const lockBtn = makeEl('button', 'trip-lock-btn', '🔒 上鎖');
+      lockBtn.type = 'button';
+      lockBtn.addEventListener('click', () => lockEditing());
+      barActions.append(addBtn, lockBtn);
+      bar.appendChild(barActions);
+      foodContent.prepend(bar);
+
+      foodContent.querySelectorAll('.food-row[data-food-row]').forEach((rowEl) => {
+        const nameText = rowEl.dataset.foodName || '';
+        if (!nameText || /^(名稱|餐廳|餐廳名稱|店名|name|restaurant)$/i.test(nameText)) {
+          rowEl.classList.add('is-food-header');
+          return;
+        }
+        const pencil = makeEl('button', 'trip-row-pencil', '✎');
+        pencil.type = 'button';
+        pencil.setAttribute('aria-label', '編輯餐飲');
+        rowEl.appendChild(pencil);
+
+        rowEl.onclick = (event) => {
+          if (!dialog.classList.contains('trip-editing')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openFoodEditDrawer({
+            row: Number(rowEl.dataset.foodRow),
+            name: nameText,
+            col2: rowEl.dataset.foodCol2 || '',
+            note: rowEl.dataset.foodNote || '',
+            url: rowEl.dataset.foodUrl || '',
+          });
+        };
+      });
+    }
+
+    function refreshDialogEditUI(dialog) {
+      if (!dialog) return;
+      if (dialog.id === 'day-dialog') renderDayEditUI(dialog);
+      else if (dialog.id === 'spot-dialog') renderSpotEditUI(dialog);
+      else if (dialog.id === 'food-dialog') renderFoodEditUI(dialog);
+    }
+
+    function refreshAllDialogEditUI() {
+      ['day-dialog', 'spot-dialog', 'food-dialog'].forEach((id) => {
+        refreshDialogEditUI(document.getElementById(id));
+      });
+    }
+
+    function installDialogHeaderEditButtons() {
+      document.querySelectorAll('.deck-dialog').forEach((dialog) => {
+        const head = dialog.querySelector('.deck-dialog-head');
+        const closeBtn = head?.querySelector('[data-close-dialog]');
+        if (!head || !closeBtn || head.querySelector('.deck-head-actions')) return;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'deck-head-actions';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'deck-edit-toggle';
+        editBtn.setAttribute('aria-pressed', 'false');
+        editBtn.setAttribute('aria-label', '開啟編輯模式');
+        editBtn.textContent = '✎';
+
+        function enterDialogEditMode() {
+          if (dialog.id === 'trip-info') {
+            openSettingsEditDrawer();
+            return;
+          }
+          dialog.classList.add('trip-editing');
+          editBtn.setAttribute('aria-pressed', 'true');
+          editBtn.textContent = '完成';
+          refreshDialogEditUI(dialog);
+        }
+
+        editBtn.addEventListener('click', () => {
+          if (dialog.id !== 'trip-info' && dialog.classList.contains('trip-editing')) {
+            dialog.classList.remove('trip-editing');
+            editBtn.setAttribute('aria-pressed', 'false');
+            editBtn.textContent = '✎';
+            clearDialogInjections(dialog);
+            return;
+          }
+          if (unlockedPasscode) {
+            enterDialogEditMode();
+          } else {
+            openPasscodeDrawer({ onUnlocked: enterDialogEditMode });
+          }
+        });
+
+        closeBtn.parentNode.insertBefore(wrap, closeBtn);
+        wrap.append(editBtn, closeBtn);
+
+        dialog.addEventListener('close', () => {
+          if (dialog.classList.contains('trip-editing')) {
+            dialog.classList.remove('trip-editing');
+            editBtn.setAttribute('aria-pressed', 'false');
+            editBtn.textContent = '✎';
+            clearDialogInjections(dialog);
+          }
+        });
+      });
+    }
+
+    installDialogHeaderEditButtons();
+
+    if (typeof window.showTripDeckDetail === 'function') {
+      const origShowDetail = window.showTripDeckDetail;
+      window.showTripDeckDetail = function () {
+        const res = origShowDetail.apply(this, arguments);
+        refreshAllDialogEditUI();
+        return res;
+      };
+    }
+  })();
+</script>
