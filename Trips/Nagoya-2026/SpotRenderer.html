@@ -3,7 +3,7 @@
       const groups = [];
       let current = null;
 
-      rows.forEach((row) => {
+      rows.forEach((row, rowIndex) => {
         const a = row?.[0] || {};
         const b = row?.[1] || {};
         const c = row?.[2] || {};
@@ -26,7 +26,7 @@
         }
 
         if (aText && (bText || cellUrl(a) || cellUrl(b) || cellText(note) || chipUrl)) {
-          current.items.push({ name: a, english: b, note, chipUrl, isLink: !chipUrl && Boolean(cellUrl(a)) });
+          current.items.push({ name: a, english: b, note, chipUrl, isLink: !chipUrl && Boolean(cellUrl(a)), sheetRow: rowIndex + 1 });
         }
         if (cellText(d)) current.resources.push(d);
       });
@@ -34,7 +34,7 @@
       return groups;
     }
 
-    function spotGroupMarkup(group, cityTitle) {
+    function spotGroupMarkup(group, cityTitle, sheetName = '') {
       const items = group.items.map((item) => {
         const note = cellText(item.note)
           ? `<span class="spot-note">${linkMarkup(item.note)}</span>` : '';
@@ -43,7 +43,8 @@
           return `<li class="spot-resource-row"><div class="spot-resource-content"><a class="spot-resource-link" href="${escapeHtml(cellUrl(item.name))}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(cellText(item.name))}${cellText(item.english) ? `<span class="spot-en">${escapeHtml(cellText(item.english))}</span>` : ''}</span><span class="spot-resource-arrow" aria-hidden="true">↗</span></a>${note}</div></li>`;
         }
 
-        return `<li>
+        const spotUrl = item.chipUrl || cellUrl(item.english) || cellUrl(item.name) || '';
+        return `<li${sheetName ? ` data-spot-sheet="${escapeHtml(sheetName)}"` : ''}${Number.isInteger(item.sheetRow) ? ` data-spot-row="${item.sheetRow}"` : ''} data-spot-name="${escapeHtml(cellText(item.name))}" data-spot-en="${escapeHtml(cellText(item.english))}" data-spot-note="${escapeHtml(cellText(item.note))}" data-spot-url="${escapeHtml(spotUrl)}">
           <div class="spot-item-content"><div class="spot-name" data-spot-name="${escapeHtml(cellText(item.name))}"${item.chipUrl ? ` data-map-url="${escapeHtml(item.chipUrl)}"` : ''}>${linkMarkup(item.name)}<span class="spot-en">${escapeHtml(cellText(item.english))}</span></div>${note}</div>
         </li>`;
       }).join('');
@@ -80,12 +81,12 @@
             const title = spotSheetTitle(sheet.name);
             const count = groups.reduce((total, group) => total + group.items.filter((item) => !item.isLink).length, 0);
             const details = spotInfoMarkup(parseSpotDetails(sheet.rows || []));
-            return `<details class="spot-sheet" open>
+            return `<details class="spot-sheet" data-spot-sheet-name="${escapeHtml(sheet.name)}" open>
               <summary class="spot-sheet-summary"><strong>${escapeHtml(title)}</strong><span>${count} 個景點</span></summary>
               <header class="spot-sheet-header"><h3 class="spot-sheet-title">${escapeHtml(title)}</h3><span class="spot-count">${count} 個景點</span></header>
               ${spotGalleryMarkup(sheet, sheetIndex, title)}
               <div class="spot-sheet-groups">${groups.length
-                ? groups.map((group) => spotGroupMarkup(group, title)).join('')
+                ? groups.map((group) => spotGroupMarkup(group, title, sheet.name)).join('')
                 : '<p class="empty-day">目前尚未填寫景點。</p>'}</div>
               ${details}
             </details>`;
@@ -99,7 +100,7 @@
       const prices = [];
       let date = '';
 
-      rows.forEach((row) => {
+      rows.forEach((row, rowIndex) => {
         const e = row?.[4] || {};
         const f = row?.[5] || {};
         const h = row?.[7] || {};

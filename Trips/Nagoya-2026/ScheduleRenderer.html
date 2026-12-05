@@ -24,7 +24,10 @@
         if (!row && rowReference) row = rows[Number(rowReference[1]) - 1];
         if (!row || !cellText(row[0]) || found.has(row)) return '';
         found.add(row);
+        const trafficRowNum = rows.indexOf(row) + 1;
         const title = cellText(row[0]);
+        const descParts = [];
+        let firstTrafficLink = '';
         const information = row.slice(1).map((cell) => {
           if (!cell) return '';
           const candidate = cellUrl(cell) || cellUrl({ url: cellText(cell) });
@@ -33,12 +36,18 @@
           if (imageUrl || cell.imageRef) {
             return `<button type="button" class="traffic-image" aria-haspopup="dialog" aria-label="${escapeHtml(title)}：放大查看圖片"><img${imageUrl ? ` src="${escapeHtml(imageUrl)}"` : ''}${sheetImageAttributes(cell)} referrerpolicy="no-referrer" alt="${escapeHtml(cell.imageAlt || title)}" loading="lazy" decoding="async"><span class="traffic-image-label" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span></button>`;
           }
+          const runLink = cell.runs?.find((run) => cellUrl(run))?.url || '';
+          if (!firstTrafficLink && (cellUrl(cell) || runLink)) {
+            firstTrafficLink = cellUrl(cell) || runLink;
+          } else if (cellText(cell) && !cellUrl({ url: cellText(cell) })) {
+            descParts.push(cellText(cell));
+          }
           const body = cell.runs?.some((run) => cellUrl(run))
             ? cell.runs.map((run) => trafficTextMarkup(run.text, run.url)).join('')
             : trafficTextMarkup(cellText(cell), cellUrl(cell));
           return body ? `<div class="traffic-supplement">${body}</div>` : '';
         }).join('');
-        return `<div class="schedule-traffic">
+        return `<div class="schedule-traffic" data-traffic-row="${trafficRowNum}" data-traffic-title="${escapeHtml(title)}" data-traffic-desc="${escapeHtml(descParts.join(' '))}" data-traffic-link="${escapeHtml(firstTrafficLink)}">
           <div class="traffic-heading">${scheduleIcon('route')}<span>${escapeHtml(title)}</span></div>
           <div class="traffic-actions"><span class="traffic-map-slot"></span>
           <details class="traffic-notes"><summary title="交通筆記">${scheduleIcon('notes')}<span>交通筆記</span></summary>
@@ -135,7 +144,14 @@
         // Expanded merged cells retain their bounds; render once per day column.
         if (Number.isInteger(cell.mergeStartRow) && rowIndex > cell.mergeStartRow) continue;
         const startTime = formatTime(cellText(rows[rowIndex]?.[0]));
-        events.push(splitEvent(cell, startTime));
+        const parsed = splitEvent(cell, startTime);
+        parsed.editRow = (Number.isInteger(cell.mergeStartRow) ? cell.mergeStartRow : rowIndex) + 1;
+        parsed.editCol = (Number.isInteger(cell.mergeStartColumn) ? cell.mergeStartColumn : column) + 1;
+        parsed.rawText = cellText(cell);
+        parsed.hMergeCols = (Number.isInteger(cell.mergeStartColumn) && Number.isInteger(cell.mergeEndColumn))
+          ? Math.max(1, cell.mergeEndColumn - cell.mergeStartColumn + 1)
+          : 1;
+        events.push(parsed);
       }
       return events;
     }
@@ -170,7 +186,7 @@
       </div>` : '';
       const eventMarkup = displayEvents.map((event) => `
             ${trafficNoteMarkup(event.note, traffic)}
-            <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}"${scheduleMapAttribute(event)}${event.isFlightMovement ? ' data-flight-movement' : ''}>
+            <div class="event${event.isAccommodation ? ' accommodation-event' : ''}${event.isJourney ? ' journey-event' : ''}"${scheduleMapAttribute(event)}${event.isFlightMovement ? ' data-flight-movement' : ''} data-edit-row="${event.editRow}" data-edit-col="${event.editCol}" data-edit-raw="${escapeHtml(event.rawText)}" data-edit-note="${escapeHtml(event.note || '')}" data-edit-url="${escapeHtml(event.url || '')}"${event.hMergeCols > 1 ? ` data-edit-hmerge-cols="${event.hMergeCols}"` : ''}>
               <div class="event-time">${escapeHtml(event.time)}</div>
               <div class="event-text">${event.isJourney ? '<span class="journey-icon" aria-hidden="true">✈</span>' : ''}${linkMarkup({ text: event.isAccommodation ? scheduleAccommodationName(event.text) : event.text, url: event.url })}</div>
               ${event.isAccommodation ? scheduleIcon('bed', '當晚住宿') : ''}

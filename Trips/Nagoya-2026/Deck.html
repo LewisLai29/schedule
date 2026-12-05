@@ -255,6 +255,7 @@
   }
 
   function renderTripDeckCard(deck) {
+    if (!deck || deck.key === 'food') return;
     const item = deck.items[deck.selected];
     if (!item) return;
     const { card, panel } = deck;
@@ -418,7 +419,26 @@
       viewAll.setAttribute('aria-label', key === 'schedule' ? '查看全部行程' : '查看全部景點');
       viewAll.setAttribute('aria-haspopup', 'dialog');
     }
-    attachTripCardGestures(deck);
+    if (key === 'food') {
+      panel.classList.add('deck-food-panel');
+      panel.querySelector('.deck-arena').hidden = true;
+      index.hidden = true;
+      const foodBoard = document.createElement('div');
+      foodBoard.className = 'food-board';
+      foodBoard.hidden = true;
+      const foodTrainSlot = document.createElement('div');
+      foodTrainSlot.className = 'food-train-slot';
+      const foodList = document.createElement('div');
+      foodList.className = 'food-board-list';
+      foodBoard.append(foodTrainSlot, foodList);
+      panel.append(foodBoard);
+      deck.foodBoard = foodBoard;
+      deck.foodTrainSlot = foodTrainSlot;
+      deck.foodList = foodList;
+      deck.activeFoodArea = 'all';
+    } else {
+      attachTripCardGestures(deck);
+    }
     deckStage.append(panel);
     deckIndex.append(index);
     tripDecks.set(key, deck);
@@ -486,8 +506,167 @@
     return groups;
   }
 
+  function syncFoodTrainSvg(wrapper) {
+    const svg = wrapper?.querySelector('.food-train-svg');
+    if (!svg) return;
+    const w = Math.max(220, Math.round(wrapper.clientWidth || 342));
+    const r = 9;
+    const rightX = w - 1.5;
+    const bodyD = [
+      `M ${rightX - r} 8.75`,
+      'H 25',
+      'Q 23 8.75 22 14.5',
+      'H 8',
+      'Q 4 14.5 4 19.5',
+      'V 34.25',
+      'Q 4 38.25 8 38.25',
+      `H ${rightX - r}`,
+      `Q ${rightX} 38.25 ${rightX} ${38.25 - r}`,
+      `V ${8.75 + r}`,
+      `Q ${rightX} 8.75 ${rightX - r} 8.75`,
+      'Z'
+    ].join(' ');
+    const rear1 = Math.max(96, w - 31);
+    const rear2 = Math.max(105, w - 22);
+    svg.setAttribute('viewBox', `0 0 ${w} 47`);
+    svg.querySelector('.food-train-body')?.setAttribute('d', bodyD);
+    svg.querySelector('.food-wheel-r1')?.setAttribute('cx', String(rear1));
+    svg.querySelector('.food-wheel-r1-hub')?.setAttribute('cx', String(rear1));
+    svg.querySelector('.food-wheel-r2')?.setAttribute('cx', String(rear2));
+    svg.querySelector('.food-wheel-r2-hub')?.setAttribute('cx', String(rear2));
+    svg.querySelector('.food-rail-svg')?.setAttribute('x2', String(w));
+
+    const stationsEl = wrapper.querySelector('.food-train-stations');
+    if (stationsEl) {
+      stationsEl.classList.remove('is-scrollable');
+      stationsEl.classList.toggle('is-scrollable', stationsEl.scrollWidth > stationsEl.clientWidth + 1);
+    }
+  }
+
+  function renderFoodBoard(deck, shouldPuff = false) {
+    const items = Array.isArray(window.__TRIP_FOOD_ITEMS__) ? window.__TRIP_FOOD_ITEMS__ : [];
+    const { panel, foodBoard, foodTrainSlot, foodList } = deck;
+    const count = panel.querySelector('.deck-count');
+    const status = panel.querySelector('.deck-status');
+
+    count.hidden = !items.length;
+    if (items.length) {
+      count.querySelector('.deck-count-current').textContent = items.length;
+      count.querySelector('.deck-count-total').textContent = ' 家';
+      count.setAttribute('aria-label', `共 ${items.length} 家餐廳`);
+    }
+
+    if (!items.length) {
+      foodBoard.hidden = true;
+      foodTrainSlot.replaceChildren();
+      foodList.replaceChildren();
+      status.hidden = false;
+      status.className = 'deck-status callout';
+      status.textContent = '目前尚未填寫餐廳或用餐資料。';
+      if (typeof window.refreshFoodBoardEditUI === 'function') window.refreshFoodBoardEditUI();
+      return;
+    }
+
+    status.hidden = true;
+    foodBoard.hidden = false;
+
+    const areaOrder = [];
+    let hasOther = false;
+    items.forEach((item) => {
+      if (item.area === '其他') hasOther = true;
+      else if (!areaOrder.includes(item.area)) areaOrder.push(item.area);
+    });
+    if (hasOther) areaOrder.push('其他');
+
+    if (deck.activeFoodArea !== 'all' && !areaOrder.includes(deck.activeFoodArea)) {
+      deck.activeFoodArea = 'all';
+    }
+
+    const stations = [
+      ...areaOrder.map((area) => ({ key: area, label: area })),
+      { key: 'all', label: '全線' }
+    ];
+
+    const trainEl = document.createElement('div');
+    trainEl.className = 'food-train' + (shouldPuff ? ' is-puffing' : '');
+    trainEl.innerHTML = `
+      <svg class="food-train-svg" viewBox="0 0 342 47" fill="none" shape-rendering="geometricPrecision" aria-hidden="true">
+        <g class="food-train-steam">
+          <circle cx="13" cy="5.5" r="2.5" fill="#c3d3c5" opacity="0.88"/>
+          <circle cx="18.5" cy="3.2" r="3.1" fill="#d4e0d2" opacity="0.82"/>
+        </g>
+        <path d="M10.5 9.5 H15.5 L15 14.5 H11 Z" fill="#28483f"/>
+        <g class="food-train-wheels">
+          <circle cx="12" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle cx="12" cy="41.5" r="0.9" fill="#28483f"/>
+          <circle cx="21" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle cx="21" cy="41.5" r="0.9" fill="#28483f"/>
+          <circle cx="56" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle cx="56" cy="41.5" r="0.9" fill="#28483f"/>
+          <circle cx="65" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle cx="65" cy="41.5" r="0.9" fill="#28483f"/>
+          <circle class="food-wheel-r1" cx="311" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle class="food-wheel-r1-hub" cx="311" cy="41.5" r="0.9" fill="#28483f"/>
+          <circle class="food-wheel-r2" cx="320" cy="41.5" r="3.1" fill="#fffef9" stroke="#28483f" stroke-width="1.5"/>
+          <circle class="food-wheel-r2-hub" cx="320" cy="41.5" r="0.9" fill="#28483f"/>
+        </g>
+        <path class="food-train-body" d="" fill="#fff9ea" stroke="#28483f" stroke-width="1.5" stroke-linejoin="round"/>
+        <circle cx="4.5" cy="19.5" r="2" fill="#a54e40"/>
+        <line class="food-rail-svg" x1="0" y1="45.6" x2="342" y2="45.6" stroke="#c5d1c3" stroke-width="1"/>
+      </svg>
+      <div class="food-train-stations" role="tablist" aria-label="餐飲區域站牌"></div>
+    `;
+
+    const stationsEl = trainEl.querySelector('.food-train-stations');
+    stations.forEach((st) => {
+      const active = deck.activeFoodArea === st.key;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'food-train-stop' + (active ? ' is-active' : '');
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(active));
+      btn.innerHTML = `<span class="food-train-stop-dot" aria-hidden="true"></span><span>${escapeHtml(st.label)}</span>`;
+      btn.addEventListener('click', () => {
+        if (deck.activeFoodArea === st.key) return;
+        deck.activeFoodArea = st.key;
+        renderFoodBoard(deck, true);
+      });
+      stationsEl.appendChild(btn);
+    });
+
+    foodTrainSlot.replaceChildren(trainEl);
+    syncFoodTrainSvg(trainEl);
+    requestAnimationFrame(() => syncFoodTrainSvg(trainEl));
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncFoodTrainSvg(trainEl));
+      ro.observe(trainEl);
+    }
+
+    if (deck.activeFoodArea === 'all') {
+      foodList.innerHTML = areaOrder.map((area) => {
+        const areaItems = items.filter((item) => item.area === area);
+        const head = areaOrder.length > 1
+          ? `<div class="food-section-head"><strong>● ${escapeHtml(area)}</strong><span>${areaItems.length} 家</span></div>`
+          : '';
+        return head + areaItems.map((item) => foodItemCardMarkup(item, { showArea: false })).join('');
+      }).join('');
+    } else {
+      const filtered = items.filter((item) => item.area === deck.activeFoodArea);
+      foodList.innerHTML = filtered.map((item) => foodItemCardMarkup(item, { showArea: false })).join('');
+    }
+
+    if (typeof window.refreshFoodBoardEditUI === 'function') {
+      window.refreshFoodBoardEditUI();
+    }
+  }
+
   function refreshTripDeck(key) {
     const deck = tripDecks.get(key);
+    if (key === 'food') {
+      deck.nodes = Array.from(deck.source.querySelectorAll('.food-row'));
+      renderFoodBoard(deck, false);
+      return;
+    }
     const text = (node, selector) => node.querySelector(selector)?.textContent.trim() || '';
     if (key === 'schedule') {
       deck.nodes = Array.from(deck.source.querySelectorAll('.day-card'));
@@ -610,6 +789,7 @@
     deck.panel.querySelector('.deck-count').hidden = true;
     status.textContent = `資料讀取失敗：${message}`;
     deck.panel.querySelector('.deck-arena').hidden = true;
+    if (deck.foodBoard) deck.foodBoard.hidden = true;
     deck.index.hidden = true;
   }
 
@@ -632,14 +812,19 @@
     const outgoing = tripDecks.get(origin).panel;
     const incoming = tripDecks.get(key).panel;
     activeTripDeck = key;
+    document.body.classList.toggle('is-food-active', key === 'food');
     deckTransition.forEach((animation) => animation.cancel());
     deckTransition = [];
     tripDecks.forEach((deck, name) => {
       deck.panel.classList.toggle('deck-offstage', name !== key && name !== origin);
       deck.panel.inert = name !== key;
-      deck.index.classList.toggle('deck-offstage', name !== key);
-      deck.index.inert = name !== key;
+      deck.index.classList.toggle('deck-offstage', name !== key || name === 'food');
+      deck.index.inert = name !== key || name === 'food';
     });
+    if (key === 'food') {
+      const train = incoming.querySelector('.food-train');
+      if (train) syncFoodTrainSvg(train);
+    }
     document.getElementById('schedule-notes').hidden = key !== 'schedule';
     document.querySelectorAll('[data-deck-tab]').forEach((link) => {
       if (link.hash === `#${key}`) link.setAttribute('aria-current', 'location');
@@ -660,6 +845,15 @@
       outgoing.classList.add('deck-offstage');
       deckTransition.forEach((animation) => animation.cancel());
       deckTransition = [];
+      if (key === 'food') {
+        const train = incoming.querySelector('.food-train');
+        if (train) {
+          syncFoodTrainSvg(train);
+          train.classList.remove('is-puffing');
+          void train.offsetWidth;
+          train.classList.add('is-puffing');
+        }
+      }
     }).catch(() => {});
   }
 
@@ -701,6 +895,7 @@
     });
   });
   tripNavigation.start(showTripDeckRoute);
+  document.body.classList.toggle('is-food-active', activeTripDeck === 'food');
 
   document.querySelectorAll('[data-open-dialog]').forEach((button) => {
     button.addEventListener('click', () => {

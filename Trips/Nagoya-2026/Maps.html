@@ -55,7 +55,7 @@
         return index;
       }
       const sources = (data.spotSheets || []).map((sheet) => fromRows(sheet.rows || [], true));
-      sources.push(fromRows(data.food || [], false));
+      sources.push(fromRows((data.food || []).slice(1), false));
       sources.push(fromRows(data.hotel || [], false));
       const index = new Map();
       sources.forEach((source) => source.forEach((location, key) => {
@@ -234,7 +234,7 @@
           try {
             var isFood = place.classList.contains('food-name');
             var target = place.closest(isFood ? '.food-row' : 'li');
-            if (!target || target.querySelector('[data-trip-map]')) return;
+            if (!target || target.querySelector('[data-trip-map]') || target.querySelector('.food-map-link')) return;
             var name = Array.from(place.childNodes).filter(function (node) {
               return node.nodeType === 3;
             }).map(function (node) { return node.textContent; }).join('').trim();

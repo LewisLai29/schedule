@@ -200,9 +200,15 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
       rpcKey: (id, fn, args) => `${id}|${fn}|${JSON.stringify(args || [])}`,
       getRpc: async (key) => (rpcStore.has(key) ? { result: rpcStore.get(key) } : null),
       saveRpc: async (key, _id, result) => { rpcStore.set(key, result); },
+      clearTripRpc: async (id) => {
+        for (const k of Array.from(rpcStore.keys())) {
+          if (k.startsWith(`${id}|`)) rpcStore.delete(k);
+        }
+      },
     },
     fetch: async () => {
       networkCalls += 1;
+      if (networkPayload instanceof Error) throw networkPayload;
       return {
         ok: true,
         text: async () => JSON.stringify({ ok: true, result: networkPayload }),
@@ -262,6 +268,25 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c3', fn: 'getScheduleData', args: [] }, sourceWindow);
   assert.equal(replies[2].result.schedule[1][0], '強制同步');
 
+  // D: verifyEditPasscode & write RPCs never read/write RPC cache, and writes clear stale trip cache
+  const callsBeforeAuth = networkCalls;
+  rpcStore.set('gas:abc|verifyEditPasscode|["1212"]', { ok: true, cachedStale: true });
+  networkPayload = { ok: true, live: true };
+  await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c4', fn: 'verifyEditPasscode', args: ['1212'] }, sourceWindow);
+  assert.equal(networkCalls, callsBeforeAuth + 1);
+  assert.equal(replies[3].result.live, true);
+
+  await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c5', fn: 'updateFoodRow', args: [{ row: 2, name: '新店' }] }, sourceWindow);
+  assert.equal(networkCalls, callsBeforeAuth + 2);
+  assert.equal(rpcStore.has('gas:abc|getScheduleData|[]'), false);
+  assert.equal(rpcStore.has('gas:abc|updateFoodRow|[{"row":2,"name":"新店"}]'), false);
+
+  // E: Failed to fetch error gives actionable GAS CORS/redeploy guidance
+  networkPayload = new TypeError('Failed to fetch');
+  await Host.handleRpcCall({ type: 'gua-rpc', channelId: ch2, callId: 'c6', fn: 'verifyEditPasscode', args: ['1212'] }, sourceWindow);
+  assert.equal(replies[5].ok, false);
+  assert.match(replies[5].error, /無法連線至 GAS 伺服器/);
+
   // 5. Verify 「呱旅手帖」 Minimalist Luggage-Tag Shell & Drawer
   const indexHtml = readApp('www/index.html');
   const manifestJson = readApp('www/manifest.webmanifest');
@@ -288,7 +313,7 @@ assert.equal(TripShelfStore.getActiveTrip().id, tripA.id);
   assert.ok(shellCss.includes('.tag-eyelet') && shellCss.includes('left: 50%') && shellCss.includes('translateX(-50%)'), 'Expected centered luggage-tag eyelet hole');
   assert.ok(shellJs.includes('openShelfDrawer'), 'Expected openShelfDrawer handler');
   assert.ok(shellJs.includes("bookmarkTab.addEventListener('click'"), 'Expected bookmark tab click handler');
-  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v10'"), 'Expected sw.js cache version bumped to v10');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'gua-shell-v11'"), 'Expected sw.js cache version bumped to v11');
 
   // 6. Verify Paste-First Cross-Platform Keyboard Blocking & Viewport Adaptation
   assert.ok(indexHtml.includes('id="trip-url-input"') && indexHtml.includes('inputmode="none" readonly'), 'Expected readonly + inputmode="none" URL inputs');

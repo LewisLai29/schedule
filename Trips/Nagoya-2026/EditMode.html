@@ -121,14 +121,14 @@
 
     function lockEditing({ silent = false } = {}) {
       unlockedPasscode = '';
-      document.querySelectorAll('.deck-dialog.trip-editing').forEach((d) => {
-        d.classList.remove('trip-editing');
-        const btn = d.querySelector('.deck-edit-toggle');
+      document.querySelectorAll('.deck-dialog.trip-editing, #food.trip-editing').forEach((el) => {
+        el.classList.remove('trip-editing');
+        const btn = el.querySelector('.deck-edit-toggle');
         if (btn) {
           btn.setAttribute('aria-pressed', 'false');
           btn.textContent = '✎';
         }
-        clearDialogInjections(d);
+        clearDialogInjections(el);
       });
       if (!silent) showEditToast('已鎖定編輯');
     }
@@ -544,26 +544,40 @@
 
     function openFoodEditDrawer(info) {
       const isNew = !info.row;
+      const knownAreas = Array.from(new Set(
+        (window.__TRIP_FOOD_ITEMS__ || [])
+          .map((item) => item.area)
+          .filter((area) => area && area !== '其他')
+      ));
+      const areaValue = info.area && info.area !== '其他' ? info.area : '';
+      const tagValue = info.tag && info.tag !== '其他' ? info.tag : '';
       openDrawer(`
         <div class="trip-drawer-head">
           <h3 id="trip-edit-drawer-title">${isNew ? '新增餐飲' : '修改餐飲'}</h3>
           <button type="button" class="trip-drawer-close" data-close-edit-drawer aria-label="關閉">×</button>
         </div>
         <div class="trip-field">
-          <label for="edit-fd-name">餐廳名稱</label>
+          <label for="edit-fd-name">餐廳名稱（A 欄）</label>
           <input id="edit-fd-name" type="text" value="${escapeHtml(info.name || '')}">
         </div>
         <div class="trip-field">
-          <label for="edit-fd-col2">地區 / 分類（選填）</label>
-          <input id="edit-fd-col2" type="text" value="${escapeHtml(info.col2 || '')}">
+          <label for="edit-fd-url">Google Maps 連結（B 欄，選填）</label>
+          <input id="edit-fd-url" type="url" value="${escapeHtml(info.url || '')}" placeholder="https://maps.app.goo.gl/...">
         </div>
         <div class="trip-field">
-          <label for="edit-fd-note">備註（選填）</label>
+          <label for="edit-fd-area">區域 / 火車站點（C 欄，選填，留白歸「其他」）</label>
+          <input id="edit-fd-area" type="text" list="edit-fd-area-list" value="${escapeHtml(areaValue)}" placeholder="例如：榮、高山、名駅">
+          <datalist id="edit-fd-area-list">
+            ${knownAreas.map((area) => `<option value="${escapeHtml(area)}">`).join('')}
+          </datalist>
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-tag">木札標籤（D 欄，選填，2～4 字，留白顯示「其他」）</label>
+          <input id="edit-fd-tag" type="text" value="${escapeHtml(tagValue)}" placeholder="例如：鰻魚飯、必吃、宵夜">
+        </div>
+        <div class="trip-field">
+          <label for="edit-fd-note">備註（E 欄，選填）</label>
           <textarea id="edit-fd-note">${escapeHtml(info.note || '')}</textarea>
-        </div>
-        <div class="trip-field">
-          <label for="edit-fd-url">Google Maps / 官網連結（選填）</label>
-          <input id="edit-fd-url" type="url" value="${escapeHtml(info.url || '')}" placeholder="https://...">
         </div>
         <div id="edit-drawer-err" class="trip-drawer-error" hidden></div>
         <div class="trip-drawer-footer">
@@ -581,6 +595,11 @@
         if (delBtn) {
           let confirmDelete = false;
           delBtn.addEventListener('click', async () => {
+            if (!Number.isInteger(info.row) || info.row < 2) {
+              errEl.textContent = '無法刪除第 1 列提示列。';
+              errEl.hidden = false;
+              return;
+            }
             if (!confirmDelete) {
               confirmDelete = true;
               delBtn.textContent = '確認刪除？';
@@ -604,11 +623,17 @@
 
         saveBtn.addEventListener('click', async () => {
           const name = root.querySelector('#edit-fd-name').value.trim();
-          const col2 = root.querySelector('#edit-fd-col2').value.trim();
-          const note = root.querySelector('#edit-fd-note').value.trim();
           const mapUrl = root.querySelector('#edit-fd-url').value.trim();
+          const area = root.querySelector('#edit-fd-area').value.trim();
+          const tag = root.querySelector('#edit-fd-tag').value.trim();
+          const note = root.querySelector('#edit-fd-note').value.trim();
           if (!name) {
             errEl.textContent = '餐廳名稱不可空白。';
+            errEl.hidden = false;
+            return;
+          }
+          if (!isNew && (!Number.isInteger(info.row) || info.row < 2)) {
+            errEl.textContent = '無法修改第 1 列提示列。';
             errEl.hidden = false;
             return;
           }
@@ -617,11 +642,13 @@
           saveBtn.textContent = '儲存中…';
           try {
             const res = await callWriteRpc(isNew ? 'appendFoodRow' : 'updateFoodRow', {
-              ...(isNew ? {} : { row: info.row }),
+              ...(isNew ? {} : { row: info.row, originalMapUrl: info.url || '' }),
               name,
-              col2,
-              note,
               mapUrl,
+              area,
+              tag,
+              note,
+              col2: area,
             });
             applyUpdatedState(res);
             drawer.close();
@@ -794,13 +821,7 @@
       });
     }
 
-    function renderFoodEditUI(dialog) {
-      clearDialogInjections(dialog);
-      if (!dialog.classList.contains('trip-editing')) return;
-
-      const foodContent = dialog.querySelector('#food-content');
-      if (!foodContent) return;
-
+    function createFoodEditBar() {
       const bar = makeEl('div', 'trip-edit-bar');
       bar.appendChild(makeEl('span', '', '點選餐廳可修改或刪除'));
       const barActions = makeEl('div', 'trip-edit-bar-actions');
@@ -812,33 +833,62 @@
       lockBtn.addEventListener('click', () => lockEditing());
       barActions.append(addBtn, lockBtn);
       bar.appendChild(barActions);
-      foodContent.prepend(bar);
+      return bar;
+    }
 
-      foodContent.querySelectorAll('.food-row[data-food-row]').forEach((rowEl) => {
+    function injectFoodListEditUI(listRoot) {
+      if (!listRoot) return;
+      listRoot.prepend(createFoodEditBar());
+
+      listRoot.querySelectorAll('.food-row[data-food-row]').forEach((rowEl) => {
         const nameText = rowEl.dataset.foodName || '';
-        if (!nameText || /^(名稱|餐廳|餐廳名稱|店名|name|restaurant)$/i.test(nameText)) {
-          rowEl.classList.add('is-food-header');
-          return;
-        }
+        const rowNum = Number(rowEl.dataset.foodRow);
+        if (!nameText || !Number.isInteger(rowNum) || rowNum < 2) return;
         const pencil = makeEl('button', 'trip-row-pencil', '✎');
         pencil.type = 'button';
         pencil.setAttribute('aria-label', '編輯餐飲');
         rowEl.appendChild(pencil);
 
         rowEl.onclick = (event) => {
-          if (!dialog.classList.contains('trip-editing')) return;
+          if (!rowEl.closest('.trip-editing')) return;
+          if (event.target.closest('a')) return;
           event.preventDefault();
           event.stopPropagation();
           openFoodEditDrawer({
-            row: Number(rowEl.dataset.foodRow),
+            row: rowNum,
             name: nameText,
-            col2: rowEl.dataset.foodCol2 || '',
+            area: rowEl.dataset.foodArea || '',
+            tag: rowEl.dataset.foodTag || '',
             note: rowEl.dataset.foodNote || '',
             url: rowEl.dataset.foodUrl || '',
           });
         };
       });
     }
+
+    function renderFoodEditUI(dialog) {
+      clearDialogInjections(dialog);
+      if (!dialog.classList.contains('trip-editing')) return;
+      injectFoodListEditUI(dialog.querySelector('#food-content'));
+    }
+
+    function renderFoodBoardEditUI() {
+      const foodPanel = document.getElementById('food');
+      if (!foodPanel) return;
+      clearDialogInjections(foodPanel);
+      if (!foodPanel.classList.contains('trip-editing')) return;
+      const foodBoard = foodPanel.querySelector('.food-board');
+      if (foodBoard && foodBoard.hidden) {
+        const statusEl = foodPanel.querySelector('.deck-status');
+        if (statusEl && statusEl.parentNode) {
+          statusEl.parentNode.insertBefore(createFoodEditBar(), statusEl);
+        }
+        return;
+      }
+      injectFoodListEditUI(foodPanel.querySelector('.food-board-list'));
+    }
+
+    window.refreshFoodBoardEditUI = renderFoodBoardEditUI;
 
     function refreshDialogEditUI(dialog) {
       if (!dialog) return;
@@ -851,6 +901,46 @@
       ['day-dialog', 'spot-dialog', 'food-dialog'].forEach((id) => {
         refreshDialogEditUI(document.getElementById(id));
       });
+      renderFoodBoardEditUI();
+    }
+
+    function installFoodBoardEditButton() {
+      const foodPanel = document.getElementById('food');
+      const meta = foodPanel?.querySelector('.deck-meta');
+      const countEl = meta?.querySelector('.deck-count');
+      if (!foodPanel || !meta || !countEl || meta.querySelector('.deck-edit-toggle')) return;
+
+      const actions = document.createElement('div');
+      actions.className = 'deck-meta-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'deck-edit-toggle';
+      editBtn.setAttribute('aria-pressed', 'false');
+      editBtn.setAttribute('aria-label', '開啟餐飲編輯模式');
+      editBtn.textContent = '✎';
+
+      function enterFoodEditMode() {
+        foodPanel.classList.add('trip-editing');
+        editBtn.setAttribute('aria-pressed', 'true');
+        editBtn.textContent = '完成';
+        renderFoodBoardEditUI();
+      }
+
+      editBtn.addEventListener('click', () => {
+        if (foodPanel.classList.contains('trip-editing')) {
+          foodPanel.classList.remove('trip-editing');
+          editBtn.setAttribute('aria-pressed', 'false');
+          editBtn.textContent = '✎';
+          clearDialogInjections(foodPanel);
+          return;
+        }
+        if (unlockedPasscode) enterFoodEditMode();
+        else openPasscodeDrawer({ onUnlocked: enterFoodEditMode });
+      });
+
+      countEl.parentNode.insertBefore(actions, countEl);
+      actions.append(countEl, editBtn);
     }
 
     function installDialogHeaderEditButtons() {
@@ -910,6 +1000,7 @@
     }
 
     installDialogHeaderEditButtons();
+    installFoodBoardEditButton();
 
     if (typeof window.showTripDeckDetail === 'function') {
       const origShowDetail = window.showTripDeckDetail;

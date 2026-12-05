@@ -9,6 +9,7 @@
   <?!= include_('Styles'); ?>
   <?!= include_('SpotGalleryStyles'); ?>
   <?!= include_('DeckStyles'); ?>
+  <?!= include_('EditStyles'); ?>
 </head>
 <body class="deck-page">
   <a class="skip-link" href="#schedule" target="_self">跳至每日行程</a>
@@ -109,24 +110,20 @@
           <p id="trip-dates" class="deck-info-text" aria-live="polite">讀取行程日期中…</p>
           <div id="trip-route" class="deck-info-route" hidden></div>
         </section>
-        <? if (tripSettings.subtitle) { ?>
-        <section class="deck-info-section">
+        <section id="trip-info-subtitle-section" class="deck-info-section"<? if (!tripSettings.subtitle) { ?> hidden<? } ?>>
           <h3 class="deck-info-label">
             <svg class="deck-info-svg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
             <span>旅程簡介</span>
           </h3>
-          <p class="deck-info-text"><?= tripSettings.subtitle ?></p>
+          <p id="trip-settings-subtitle" class="deck-info-text"><?= tripSettings.subtitle ?></p>
         </section>
-        <? } ?>
-        <? if (tripSettings.flights) { ?>
-        <section class="deck-info-section">
+        <section id="trip-info-flights-section" class="deck-info-section"<? if (!tripSettings.flights) { ?> hidden<? } ?>>
           <h3 class="deck-info-label">
             <svg class="deck-info-svg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
             <span>往返航班</span>
           </h3>
-          <p class="deck-info-text"><?= tripSettings.flights ?></p>
+          <p id="trip-settings-flights" class="deck-info-text"><?= tripSettings.flights ?></p>
         </section>
-        <? } ?>
         <section class="deck-info-section">
           <h3 class="deck-info-label">
             <svg class="deck-info-svg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18V6m18 12v-5a3 3 0 0 0-3-3h-7v5M3 15h18"/><circle cx="7" cy="12" r="1.5"/></svg>
@@ -150,5 +147,6 @@
   <?!= include_('DayArt'); ?>
   <?!= include_('Deck'); ?>
   <?!= include_('App'); ?>
+  <?!= include_('EditMode'); ?>
 </body>
 </html>

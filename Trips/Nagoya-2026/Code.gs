@@ -18,6 +18,10 @@ function doGet(e) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+function doPost(e) {
+  return handleAppBridgePost_(e);
+}
+
 // Optional settings tab: column A contains keys; column B contains display text.
 function readTripSettings_(spreadsheet) {
   const settings = {
@@ -175,7 +179,13 @@ function gridRows_(sheet, config) {
       if (!anchor) return;
       for (let row = firstRow; row <= lastRow; row += 1) {
         for (let column = firstColumn; column <= lastColumn; column += 1) {
-          rows[row][column] = { ...anchor, mergeStartRow: firstRow, mergeEndRow: lastRow };
+          rows[row][column] = {
+            ...anchor,
+            mergeStartRow: firstRow,
+            mergeEndRow: lastRow,
+            mergeStartColumn: firstColumn,
+            mergeEndColumn: lastColumn,
+          };
         }
       }
     });
@@ -392,7 +402,7 @@ function readMapChipUrls_(mapSheets) {
 // Initial page loading must never wait for Google Maps network requests.
 function collectMapLocations_(spotSheets, hotelRows, foodRows = []) {
   const locations = [];
-  spotSheets.map((sheet) => sheet.rows).concat([hotelRows, foodRows]).forEach((rows) => {
+  spotSheets.map((sheet) => sheet.rows).concat([hotelRows, (foodRows || []).slice(1)]).forEach((rows) => {
     rows.forEach((row) => {
       const name = (row[0]?.text || row[1]?.text || '').trim();
       const secondary = row[1] || {};
@@ -542,6 +552,7 @@ function readRichRange_(spreadsheet, config, sheet = spreadsheet.getSheetByName(
             mergeStartRow: firstRow,
             mergeEndRow: lastRow,
             mergeStartColumn: firstColumn,
+            mergeEndColumn: lastColumn,
             ...(config.readNotes ? { note: sourceRow >= 0 && sourceColumn >= 0
               ? notes[sourceRow]?.[sourceColumn] || '' : mergedRange.getCell(1, 1).getNote() } : {}),
           });
@@ -628,13 +639,496 @@ function testReadPerformance_() {
 
 const APP_BRIDGE_VERSION = '1.0.0';
 const APP_BRIDGE_TOKEN = '';
+const DEFAULT_EDIT_PASSCODE = '1212';
 const APP_BRIDGE_ALLOWED_FUNCTIONS = [
   'getScheduleData',
   'getTripDetails',
   'getTripData',
   'resolveMapLocations',
   'getTripImage',
+  'verifyEditPasscode',
+  'updateScheduleCell',
+  'updateTrafficRow',
+  'appendTrafficRow',
+  'updateSpotRow',
+  'appendSpotRow',
+  'deleteSpotRow',
+  'updateFoodRow',
+  'appendFoodRow',
+  'deleteFoodRow',
+  'updateTripSettings',
 ];
+
+function getExpectedEditPasscode_() {
+  let expected = '';
+  if (typeof PropertiesService !== 'undefined') {
+    try {
+      expected = String(PropertiesService.getScriptProperties().getProperty('EDIT_PASSCODE') || '').trim();
+    } catch (_err) {
+      expected = '';
+    }
+  }
+  return expected || DEFAULT_EDIT_PASSCODE;
+}
+
+function requireEditPasscode_(provided) {
+  if (String(provided ?? '').trim() !== getExpectedEditPasscode_()) {
+    throw new Error('編輯密碼驗證失敗，請重新輸入密碼。');
+  }
+}
+
+function verifyEditPasscode(passcode) {
+  if (String(passcode ?? '').trim() !== getExpectedEditPasscode_()) {
+    throw new Error('編輯密碼不正確，請再試一次。');
+  }
+  return { ok: true };
+}
+
+function withEditLock_(fn) {
+  let lock = null;
+  if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      throw new Error('試算表目前正由其他人寫入中，請稍後再試一次。');
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (lock && typeof lock.releaseLock === 'function') {
+      try { lock.releaseLock(); } catch (_err) {}
+    }
+  }
+}
+
+function isCellImageValue_(value) {
+  return Boolean(value && typeof value.getContentUrl === 'function');
+}
+
+function writeCellTextWithOptionalLink_(cell, text, linkUrl) {
+  const safeText = String(text ?? '');
+  if (!safeText) {
+    if (typeof cell.clearContent === 'function') cell.clearContent();
+    else cell.setValue('');
+    return;
+  }
+  const safeLink = /^https?:\/\//i.test(String(linkUrl || '').trim()) ? String(linkUrl).trim() : '';
+  if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.newRichTextValue === 'function'
+    && typeof cell.setRichTextValue === 'function') {
+    const builder = SpreadsheetApp.newRichTextValue().setText(safeText);
+    if (safeLink) builder.setLinkUrl(safeLink);
+    cell.setRichTextValue(builder.build());
+    return;
+  }
+  cell.setValue(/^[=+\-@]/.test(safeText) ? "'" + safeText : safeText);
+}
+
+function resolveAnchorCell_(sheet, row, column) {
+  let cell = sheet.getRange(row, column);
+  if (typeof cell.isPartOfMerge === 'function' && cell.isPartOfMerge() && typeof cell.getMergedRanges === 'function') {
+    const merged = cell.getMergedRanges()[0];
+    if (merged) {
+      cell = sheet.getRange(merged.getRow(), merged.getColumn());
+    }
+  }
+  return cell;
+}
+
+function findNextAppendRow_(sheet, maxCol) {
+  const lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 0;
+  if (lastRow < 1) return 1;
+  const values = sheet.getRange(1, 1, lastRow, maxCol).getDisplayValues();
+  for (let rowIdx = values.length - 1; rowIdx >= 0; rowIdx -= 1) {
+    if (values[rowIdx].some((val) => String(val || '').trim() !== '')) {
+      return rowIdx + 2;
+    }
+  }
+  return 1;
+}
+
+function updateScheduleCell(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的行程更新參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  const column = Number(payload.column);
+  const text = String(payload.text ?? '').trim();
+  if (!Number.isInteger(row) || row < 3 || row > SOURCE_RANGES.schedule.rowCount) {
+    throw new Error('無效的行程列號。');
+  }
+  if (!Number.isInteger(column) || column < 2 || column > SOURCE_RANGES.schedule.columnCount) {
+    throw new Error('無效的行程欄號。');
+  }
+  if (!text) throw new Error('行程內容不可為空。');
+
+  withEditLock_(() => {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SOURCE_RANGES.schedule.sheetName);
+    if (!sheet) throw new Error('找不到 schedule 工作表。');
+    const cell = resolveAnchorCell_(sheet, row, column);
+    writeCellTextWithOptionalLink_(cell, text, payload.preserveLinkUrl || '');
+    if (Object.prototype.hasOwnProperty.call(payload, 'note') && typeof cell.setNote === 'function') {
+      cell.setNote(String(payload.note ?? '').trim());
+    }
+  });
+  return { ok: true, scheduleData: getScheduleData() };
+}
+
+function updateScheduleTrafficReferences_(spreadsheet, oldTitle, newTitle) {
+  if (!oldTitle || !newTitle || oldTitle === newTitle) return;
+  const sheet = spreadsheet.getSheetByName(SOURCE_RANGES.schedule.sheetName);
+  if (!sheet || typeof sheet.getLastRow !== 'function') return;
+  const rowCount = Math.min(SOURCE_RANGES.schedule.rowCount, Math.max(3, sheet.getLastRow()));
+  const colCount = Math.min(SOURCE_RANGES.schedule.columnCount, Math.max(2, sheet.getLastColumn()));
+  const range = sheet.getRange(1, 1, rowCount, colCount);
+  if (typeof range.getNotes !== 'function') return;
+  const notes = range.getNotes();
+  notes.forEach((rowNotes, rIdx) => {
+    rowNotes.forEach((note, cIdx) => {
+      if (!note) return;
+      const lines = String(note).split(/\r?\n/);
+      let changed = false;
+      const updated = lines.map((line) => {
+        if (line.trim() === oldTitle) {
+          changed = true;
+          return newTitle;
+        }
+        return line;
+      }).join('\n');
+      if (changed) {
+        sheet.getRange(rIdx + 1, cIdx + 1).setNote(updated);
+      }
+    });
+  });
+}
+
+function updateTrafficRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的交通更新參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  const title = String(payload.title ?? '').trim();
+  const desc = payload.desc !== undefined ? String(payload.desc ?? '').trim() : undefined;
+  const linkUrl = String(payload.linkUrl ?? '').trim();
+  if (!Number.isInteger(row) || row < 1) throw new Error('無效的交通列號。');
+  if (!title) throw new Error('交通名稱不可為空。');
+
+  withEditLock_(() => {
+    const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = spreadsheet.getSheets().find((s) => s.getName().trim().toLowerCase() === 'traffic');
+    if (!sheet) throw new Error('找不到 traffic 工作表。');
+    const titleCell = sheet.getRange(row, 1);
+    const oldTitle = typeof titleCell.getDisplayValue === 'function' ? String(titleCell.getDisplayValue() || '').trim() : '';
+    writeCellTextWithOptionalLink_(titleCell, title, '');
+    updateScheduleTrafficReferences_(spreadsheet, oldTitle, title);
+
+    const lastCol = typeof sheet.getLastColumn === 'function' ? sheet.getLastColumn() : 3;
+    const scanCount = Math.max(3, lastCol - 1 + 2);
+    const scanRange = sheet.getRange(row, 2, 1, scanCount);
+    const values = typeof scanRange.getValues === 'function' ? scanRange.getValues()[0] : [];
+    const displayValues = typeof scanRange.getDisplayValues === 'function' ? scanRange.getDisplayValues()[0] : [];
+    const formulas = typeof scanRange.getFormulas === 'function' ? scanRange.getFormulas()[0] : [];
+
+    const isImageAt = (idx) => isCellImageValue_(values[idx]) || Boolean(imageFormulaUrl_(formulas[idx]));
+    let descColOffset = -1;
+    let linkColOffset = -1;
+    for (let i = 0; i < scanCount; i += 1) {
+      if (isImageAt(i)) continue;
+      const text = String(displayValues[i] || values[i] || '').trim();
+      if (descColOffset < 0 && text) {
+        descColOffset = i;
+      } else if (descColOffset >= 0 && linkColOffset < 0 && text) {
+        linkColOffset = i;
+      }
+    }
+    if (descColOffset < 0) {
+      for (let i = 0; i < scanCount; i += 1) {
+        if (!isImageAt(i)) { descColOffset = i; break; }
+      }
+    }
+    if (desc !== undefined && descColOffset >= 0) {
+      writeCellTextWithOptionalLink_(sheet.getRange(row, 2 + descColOffset), desc, '');
+    }
+    if (linkUrl) {
+      if (linkColOffset < 0) {
+        for (let i = 0; i < scanCount; i += 1) {
+          if (i !== descColOffset && !isImageAt(i)) { linkColOffset = i; break; }
+        }
+      }
+      if (linkColOffset >= 0) {
+        const linkCell = sheet.getRange(row, 2 + linkColOffset);
+        const existingText = String(displayValues[linkColOffset] || '').trim();
+        writeCellTextWithOptionalLink_(linkCell, existingText || '官網 / 時刻表', linkUrl);
+      }
+    }
+  });
+  return { ok: true, scheduleData: getScheduleData() };
+}
+
+function appendTrafficRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的交通新增參數。');
+  requireEditPasscode_(payload.passcode);
+  const title = String(payload.title ?? '').trim();
+  const desc = String(payload.desc ?? '').trim();
+  const linkUrl = String(payload.linkUrl ?? '').trim();
+  if (!title) throw new Error('交通名稱不可為空。');
+
+  withEditLock_(() => {
+    const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = spreadsheet.getSheets().find((s) => s.getName().trim().toLowerCase() === 'traffic');
+    if (!sheet) {
+      sheet = spreadsheet.insertSheet('traffic');
+    }
+    const nextRow = findNextAppendRow_(sheet, 3);
+    writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 1), title, '');
+    if (desc) writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 2), desc, '');
+    if (/^https?:\/\//i.test(linkUrl)) {
+      writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 3), '官網 / 時刻表', linkUrl);
+    }
+  });
+  return { ok: true, scheduleData: getScheduleData() };
+}
+
+function getAllowedSpotSheet_(spreadsheet, sheetName) {
+  if (typeof sheetName !== 'string' || !/spot$/i.test(sheetName.trim())) {
+    throw new Error('不支援的景點工作表名稱。');
+  }
+  const sheet = spreadsheet.getSheetByName(sheetName.trim()) || spreadsheet.getSheetByName(sheetName);
+  if (!sheet) throw new Error('找不到景點工作表：' + sheetName);
+  return sheet;
+}
+
+function updateSpotRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的景點更新參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  const name = String(payload.name ?? '').trim();
+  const en = String(payload.en ?? '').trim();
+  const note = String(payload.note ?? '').trim();
+  const mapUrl = String(payload.mapUrl ?? '').trim();
+  if (!Number.isInteger(row) || row < 1) throw new Error('無效的景點列號。');
+  if (!name) throw new Error('景點名稱不可為空。');
+
+  withEditLock_(() => {
+    const sheet = getAllowedSpotSheet_(SpreadsheetApp.openById(SPREADSHEET_ID), payload.sheetName);
+    const firstCell = sheet.getRange(row, 1);
+    const val = typeof firstCell.getValue === 'function' ? firstCell.getValue() : '';
+    const formula = typeof firstCell.getFormula === 'function' ? firstCell.getFormula() : '';
+    if (isCellImageValue_(val) || imageFormulaUrl_(formula)) {
+      throw new Error('此列 A 欄為儲存格圖片，請直接在 Google 試算表調整。');
+    }
+    writeCellTextWithOptionalLink_(firstCell, name, '');
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 2), en || (mapUrl ? '地圖' : ''), mapUrl);
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 3), note, '');
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function appendSpotRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的景點新增參數。');
+  requireEditPasscode_(payload.passcode);
+  const name = String(payload.name ?? '').trim();
+  const en = String(payload.en ?? '').trim();
+  const note = String(payload.note ?? '').trim();
+  const mapUrl = String(payload.mapUrl ?? '').trim();
+  if (!name) throw new Error('景點名稱不可為空。');
+
+  withEditLock_(() => {
+    const sheet = getAllowedSpotSheet_(SpreadsheetApp.openById(SPREADSHEET_ID), payload.sheetName);
+    const nextRow = findNextAppendRow_(sheet, 3);
+    writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 1), name, '');
+    if (en || mapUrl) {
+      writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 2), en || '地圖', mapUrl);
+    }
+    if (note) {
+      writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 3), note, '');
+    }
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function deleteSpotRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的景點刪除參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  if (!Number.isInteger(row) || row < 1) throw new Error('無效的景點列號。');
+
+  withEditLock_(() => {
+    const sheet = getAllowedSpotSheet_(SpreadsheetApp.openById(SPREADSHEET_ID), payload.sheetName);
+    sheet.getRange(row, 1, 1, 3).clearContent();
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function writeFoodMapUrlCell_(cell, rawUrl) {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) {
+    if (typeof cell.clearContent === 'function') cell.clearContent();
+    else cell.setValue('');
+    return;
+  }
+  const safeLink = /^https?:\/\//i.test(trimmed) ? trimmed : '';
+  writeCellTextWithOptionalLink_(cell, trimmed, safeLink);
+}
+
+function updateFoodRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的餐飲更新參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  const name = String(payload.name ?? '').trim();
+  const mapUrl = String(payload.mapUrl ?? '').trim();
+  const originalMapUrl = String(payload.originalMapUrl ?? '').trim();
+  const area = String(payload.area !== undefined ? payload.area : (payload.col2 ?? '')).trim();
+  const tag = String(payload.tag ?? '').trim();
+  const note = String(payload.note ?? '').trim();
+  if (!Number.isInteger(row) || row < 2) throw new Error('無效的餐飲列號（第 1 列為提示列，不可修改）。');
+  if (!name) throw new Error('餐廳名稱不可為空。');
+
+  withEditLock_(() => {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SOURCE_RANGES.food.sheetName);
+    if (!sheet) throw new Error('找不到 food 工作表。');
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 1), name, '');
+    const bCell = sheet.getRange(row, 2);
+    const existingBText = typeof bCell.getDisplayValue === 'function'
+      ? String(bCell.getDisplayValue() || '').trim()
+      : '';
+    // Preserve existing Google Maps Place Smart Chips when the URL was not modified.
+    const keepExistingChip = Boolean(mapUrl && originalMapUrl && mapUrl === originalMapUrl && existingBText && existingBText !== '地圖');
+    if (!keepExistingChip) {
+      writeFoodMapUrlCell_(bCell, mapUrl);
+    }
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 3), area, '');
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 4), tag, '');
+    writeCellTextWithOptionalLink_(sheet.getRange(row, 5), note, '');
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function appendFoodRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的餐飲新增參數。');
+  requireEditPasscode_(payload.passcode);
+  const name = String(payload.name ?? '').trim();
+  const mapUrl = String(payload.mapUrl ?? '').trim();
+  const area = String(payload.area !== undefined ? payload.area : (payload.col2 ?? '')).trim();
+  const tag = String(payload.tag ?? '').trim();
+  const note = String(payload.note ?? '').trim();
+  if (!name) throw new Error('餐廳名稱不可為空。');
+
+  withEditLock_(() => {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SOURCE_RANGES.food.sheetName);
+    if (!sheet) throw new Error('找不到 food 工作表。');
+    const nextRow = Math.max(2, findNextAppendRow_(sheet, 5));
+    writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 1), name, '');
+    if (mapUrl) writeFoodMapUrlCell_(sheet.getRange(nextRow, 2), mapUrl);
+    if (area) writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 3), area, '');
+    if (tag) writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 4), tag, '');
+    if (note) writeCellTextWithOptionalLink_(sheet.getRange(nextRow, 5), note, '');
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function deleteFoodRow(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的餐飲刪除參數。');
+  requireEditPasscode_(payload.passcode);
+  const row = Number(payload.row);
+  if (!Number.isInteger(row) || row < 2) throw new Error('無效的餐飲列號（第 1 列為提示列，不可刪除）。');
+
+  withEditLock_(() => {
+    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SOURCE_RANGES.food.sheetName);
+    if (!sheet) throw new Error('找不到 food 工作表。');
+    sheet.getRange(row, 1, 1, 5).clearContent();
+  });
+  return { ok: true, detailsData: getTripDetails() };
+}
+
+function updateTripSettings(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('無效的設定更新參數。');
+  requireEditPasscode_(payload.passcode);
+  let settingsResult = null;
+
+  withEditLock_(() => {
+    const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = spreadsheet.getSheetByName('settings');
+    if (!sheet) {
+      sheet = spreadsheet.insertSheet('settings');
+    }
+    const lastRow = typeof sheet.getLastRow === 'function' ? sheet.getLastRow() : 0;
+    const rows = lastRow > 0 ? sheet.getRange(1, 1, lastRow, 2).getDisplayValues() : [];
+    const rowIndexByKey = new Map();
+    rows.forEach(([key], idx) => {
+      const normalized = String(key || '').trim().toLowerCase();
+      if (normalized && !rowIndexByKey.has(normalized)) {
+        rowIndexByKey.set(normalized, idx + 1);
+      }
+    });
+
+    let appendRow = lastRow + 1;
+    ['title', 'subtitle', 'flights'].forEach((key) => {
+      if (!Object.prototype.hasOwnProperty.call(payload, key)) return;
+      const val = String(payload[key] ?? '').trim();
+      if (key === 'title' && !val) throw new Error('旅程標題不可為空。');
+      const existingRow = rowIndexByKey.get(key);
+      if (existingRow) {
+        writeCellTextWithOptionalLink_(sheet.getRange(existingRow, 2), val, '');
+      } else {
+        writeCellTextWithOptionalLink_(sheet.getRange(appendRow, 1), key, '');
+        writeCellTextWithOptionalLink_(sheet.getRange(appendRow, 2), val, '');
+        rowIndexByKey.set(key, appendRow);
+        appendRow += 1;
+      }
+    });
+    settingsResult = readTripSettings_(spreadsheet);
+  });
+  return { ok: true, settings: settingsResult };
+}
+
+function executeAppBridgeRpc_(fnName, rawArgs) {
+  const name = String(fnName || '').trim();
+  if (!name || name.endsWith('_') || !APP_BRIDGE_ALLOWED_FUNCTIONS.includes(name)) {
+    throw new Error('不允許呼叫函式：' + name);
+  }
+  const fn = globalThis[name];
+  if (typeof fn !== 'function') {
+    throw new Error('找不到伺服器函式：' + name);
+  }
+  let args = [];
+  if (Array.isArray(rawArgs)) {
+    args = rawArgs;
+  } else if (typeof rawArgs === 'string' && rawArgs.trim()) {
+    args = JSON.parse(rawArgs);
+    if (!Array.isArray(args)) {
+      throw new Error('args 參數必須為 JSON 陣列。');
+    }
+  }
+  const result = fn.apply(null, args);
+  return appBridgeJson_({ ok: true, result });
+}
+
+function handleAppBridgePost_(e) {
+  try {
+    let body = {};
+    const rawContents = e && e.postData && typeof e.postData.contents === 'string'
+      ? e.postData.contents.trim()
+      : '';
+    if (rawContents) {
+      body = JSON.parse(rawContents);
+    } else if (e && e.parameter) {
+      body = e.parameter;
+    }
+    if (!body || typeof body !== 'object') {
+      throw new Error('無效的 POST 請求內容。');
+    }
+    verifyAppBridgeToken_(body.token);
+
+    const action = String(body.appBridge || 'rpc').trim();
+    if (action === 'rpc') {
+      return executeAppBridgeRpc_(body.fn, body.args);
+    }
+    throw new Error('不支援的 appBridge POST 動作：' + action);
+  } catch (error) {
+    return appBridgeJson_({
+      ok: false,
+      error: error && error.message ? error.message : String(error || '未知錯誤'),
+    });
+  }
+}
 
 function handleAppBridge_(e) {
   try {
@@ -671,23 +1165,7 @@ function handleAppBridge_(e) {
     }
 
     if (action === 'rpc') {
-      const fnName = String(params.fn || '').trim();
-      if (!fnName || fnName.endsWith('_') || !APP_BRIDGE_ALLOWED_FUNCTIONS.includes(fnName)) {
-        throw new Error('不允許呼叫函式：' + fnName);
-      }
-      const fn = globalThis[fnName];
-      if (typeof fn !== 'function') {
-        throw new Error('找不到伺服器函式：' + fnName);
-      }
-      let args = [];
-      if (typeof params.args === 'string' && params.args.trim()) {
-        args = JSON.parse(params.args);
-        if (!Array.isArray(args)) {
-          throw new Error('args 參數必須為 JSON 陣列。');
-        }
-      }
-      const result = fn.apply(null, args);
-      return appBridgeJson_({ ok: true, result });
+      return executeAppBridgeRpc_(params.fn, params.args);
     }
 
     throw new Error('不支援的 appBridge 動作：' + action);

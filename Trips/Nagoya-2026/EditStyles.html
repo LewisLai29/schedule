@@ -157,6 +157,47 @@
     min-width: 0;
   }
 
+  .deck-meta-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .deck-meta-actions > button.deck-edit-toggle {
+    min-width: 34px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid #c5d1c3;
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--navy);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s, color .15s;
+  }
+  .deck-meta-actions > button.deck-edit-toggle:hover {
+    background: var(--sky);
+    border-color: #9cb39c;
+  }
+  .deck-meta-actions > button.deck-edit-toggle[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fffef9;
+  }
+  #food.trip-editing .food-card.food-row {
+    align-items: center;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s;
+  }
+  #food.trip-editing .food-card.food-row:hover {
+    background: #fdf6f2;
+    border-color: #e3c2b8;
+  }
+  #food.trip-editing .food-card .trip-row-pencil {
+    align-self: center;
+  }
+
   /* Native top-layer bottom edit drawer */
   dialog.trip-edit-drawer {
     width: min(100%, 540px);

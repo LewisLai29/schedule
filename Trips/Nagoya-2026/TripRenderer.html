@@ -35,22 +35,71 @@
       return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
     }
 
+    function parseFoodItems(rows) {
+      // Row 1 is reserved for column headers/hints; food entries always start at row 2.
+      const dataRows = Array.isArray(rows) ? rows.slice(1) : [];
+      const items = [];
+      dataRows.forEach((row, index) => {
+        const name = cellText(row?.[0]);
+        if (!name) return;
+        const mapUrl = mapCellUrl(row?.[1]) || cellUrl(row?.[1]) || cellUrl({ url: cellText(row?.[1]) }) || mapCellUrl(row?.[0]) || cellUrl(row?.[0]);
+        const area = cellText(row?.[2]) || '其他';
+        const tag = cellText(row?.[3]) || '其他';
+        const noteCell = row?.[4] || null;
+        const note = cellText(noteCell);
+        items.push({
+          rowNumber: index + 2,
+          name,
+          mapUrl,
+          area,
+          tag,
+          isPriority: /必吃|預約|必去|招牌/i.test(tag),
+          noteCell,
+          note,
+        });
+      });
+      return items;
+    }
+
+    function foodItemCardMarkup(item) {
+      const nameMarkup = item.mapUrl
+        ? `<a href="${escapeHtml(item.mapUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.name)}</a>`
+        : escapeHtml(item.name);
+      const areaMarkup = `<div class="food-card-area"><span aria-hidden="true">📍</span> ${escapeHtml(item.area)}</div>`;
+      const noteMarkup = item.note
+        ? `<p class="food-card-note">${linkMarkup(item.noteCell)}</p>`
+        : '';
+      const actionMarkup = item.mapUrl
+        ? `<a class="food-map-link" href="${escapeHtml(item.mapUrl)}" target="_blank" rel="noopener noreferrer" aria-label="開啟 ${escapeHtml(item.name)} Google Maps">地圖 ↗</a>`
+        : `<a class="food-map-link is-search" href="${escapeHtml(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.name + ' 日本')}`)}" target="_blank" rel="noopener noreferrer" aria-label="在 Google Maps 搜尋 ${escapeHtml(item.name)}">搜尋 ↗</a>`;
+
+      return `<article class="food-card food-row" data-food-row="${item.rowNumber}" data-food-name="${escapeHtml(item.name)}" data-food-url="${escapeHtml(item.mapUrl)}" data-food-area="${escapeHtml(item.area)}" data-food-tag="${escapeHtml(item.tag)}" data-food-note="${escapeHtml(item.note)}">
+        <div class="food-wood-tag${item.isPriority ? ' is-priority' : ''}">${escapeHtml(item.tag)}</div>
+        <div class="food-item-content">
+          <div class="food-card-head">
+            <div class="food-card-title">
+              <div class="food-name"${item.mapUrl ? ` data-map-url="${escapeHtml(item.mapUrl)}"` : ''}>${nameMarkup}</div>
+              ${areaMarkup}
+            </div>
+            ${actionMarkup}
+          </div>
+          ${noteMarkup}
+        </div>
+      </article>`;
+    }
+
     function renderFood(rows) {
-      const nonEmptyRows = rows.filter((row) => row.some((cell) => cellText(cell)));
-      if (!nonEmptyRows.length) {
-        document.getElementById('food-content').innerHTML = '<div class="food-empty"><div class="food-mark">—</div><p>目前尚未填寫餐廳或用餐資料。</p></div>';
+      const items = parseFoodItems(rows);
+      if (typeof window !== 'undefined') window.__TRIP_FOOD_ITEMS__ = items;
+      const target = document.getElementById('food-content');
+      if (!target) return;
+
+      if (!items.length) {
+        target.innerHTML = '<div class="food-empty"><div class="food-mark">—</div><p>目前尚未填寫餐廳或用餐資料。</p></div>';
         return;
       }
 
-      document.getElementById('food-content').innerHTML = `<div class="food-table">${nonEmptyRows.map((row) => {
-        const nameIndex = row.findIndex((cell, index) => index < 2 && cellText(cell));
-        const cells = row.map((cell, index) => {
-          if (!cellText(cell)) return '';
-          const isNote = index === 2 && !/^(備註|備考|备注|notes?)$/i.test(cellText(cell));
-          return `<div class="food-cell${index === nameIndex ? ' food-name' : ''}${isNote ? ' spot-note' : ''}">${linkMarkup(cell)}</div>`;
-        }).join('');
-        return `<div class="food-row"><div class="food-item-content">${cells}</div></div>`;
-      }).join('')}</div>`;
+      target.innerHTML = `<div class="food-table">${items.map((item) => foodItemCardMarkup(item, { showArea: true })).join('')}</div>`;
     }
 
     function renderHotels(rows) {
@@ -79,6 +128,10 @@
     }
 
     function renderTripSchedule(data) {
+      if (typeof window !== 'undefined') {
+        window.__TRIP_STATE__ = window.__TRIP_STATE__ || {};
+        window.__TRIP_STATE__.scheduleData = data;
+      }
       renderSchedule(data.schedule || [], data.traffic || []);
       if (data.trafficError) {
         const status = document.createElement('p');
@@ -94,6 +147,10 @@
     }
 
     function renderTripDetails(data) {
+      if (typeof window !== 'undefined') {
+        window.__TRIP_STATE__ = window.__TRIP_STATE__ || {};
+        window.__TRIP_STATE__.detailsData = data;
+      }
       const hotels = renderHotels(data.hotel || []);
       renderSpotSheets(data);
       renderFood(data.food || []);

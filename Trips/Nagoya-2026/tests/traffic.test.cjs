@@ -328,6 +328,244 @@ assert.equal(typeof context.testReadPerformance, 'undefined');
   delete context.document;
 }
 
+// Food sheet: row 1 hints are ignored; rows 2+ map A=name, B=map, C=area, D=tag, E=note with '其他' fallback.
+{
+  const foodRows = [
+    [
+      { text: '餐廳名稱（必填）' },
+      { text: '地圖（智慧方塊或網址）', url: 'https://maps.app.goo.gl/hint-ignored' },
+      { text: '區域（例：榮）' },
+      { text: '木札標籤' },
+      { text: '備註（營業時間）' },
+    ],
+    [
+      { text: 'あつた蓬萊軒' },
+      { text: '地圖', url: 'https://maps.app.goo.gl/horaiken-direct' },
+      { text: '榮' },
+      { text: '必吃' },
+      { text: '11:00 抽號碼牌' },
+    ],
+    [
+      { text: 'Fumiya Nayabashi' },
+      { text: 'Fumiya Nayabashi', mapUrl: 'https://www.google.com/maps?q=35.168,136.891' },
+      { text: '' },
+      { text: '' },
+      { text: '' },
+    ],
+    [
+      { text: '無地圖餐廳' },
+      { text: '' },
+      { text: '高山' },
+      { text: '預約限定' },
+      { text: '需提前訂位' },
+    ],
+    [
+      { text: '純網址餐廳' },
+      { text: 'https://maps.app.goo.gl/plain-url-only' },
+      { text: '名駅' },
+      { text: '拉麵' },
+      { text: 'B 欄為純網址文字' },
+    ],
+  ];
+
+  context.foodFixture = foodRows;
+  const parsed = plain(run('parseFoodItems(foodFixture)'));
+  assert.equal(parsed.length, 4);
+  assert.equal(parsed[0].rowNumber, 2);
+  assert.equal(parsed[0].name, 'あつた蓬萊軒');
+  assert.equal(parsed[0].mapUrl, 'https://maps.app.goo.gl/horaiken-direct');
+  assert.equal(parsed[0].area, '榮');
+  assert.equal(parsed[0].tag, '必吃');
+  assert.equal(parsed[0].isPriority, true);
+  assert.equal(parsed[0].note, '11:00 抽號碼牌');
+
+  assert.equal(parsed[1].rowNumber, 3);
+  assert.equal(parsed[1].mapUrl, 'https://www.google.com/maps?q=35.168,136.891');
+  assert.equal(parsed[1].area, '其他');
+  assert.equal(parsed[1].tag, '其他');
+  assert.equal(parsed[1].isPriority, false);
+
+  assert.equal(parsed[2].rowNumber, 4);
+  assert.equal(parsed[2].mapUrl, '');
+  assert.equal(parsed[2].isPriority, true);
+
+  assert.equal(parsed[3].rowNumber, 5);
+  assert.equal(parsed[3].mapUrl, 'https://maps.app.goo.gl/plain-url-only');
+  assert.equal(parsed[3].area, '名駅');
+  assert.equal(parsed[3].tag, '拉麵');
+
+  const foodTarget = { innerHTML: '' };
+  context.document = { getElementById: (id) => (id === 'food-content' ? foodTarget : null) };
+  run('renderFood(foodFixture)');
+  assert.doesNotMatch(foodTarget.innerHTML, /餐廳名稱（必填）/);
+  assert.doesNotMatch(foodTarget.innerHTML, /hint-ignored/);
+  assert.match(foodTarget.innerHTML, /class="food-wood-tag is-priority">必吃<\/div>/);
+  assert.match(foodTarget.innerHTML, /class="food-wood-tag">其他<\/div>/);
+  assert.match(foodTarget.innerHTML, /class="food-map-link" href="https:\/\/maps\.app\.goo\.gl\/horaiken-direct"/);
+  assert.match(foodTarget.innerHTML, /class="food-map-link" href="https:\/\/www\.google\.com\/maps\?q=35\.168,136\.891"/);
+  assert.match(foodTarget.innerHTML, /class="food-map-link" href="https:\/\/maps\.app\.goo\.gl\/plain-url-only"/);
+  assert.match(foodTarget.innerHTML, /class="food-map-link is-search" href="https:\/\/www\.google\.com\/maps\/search\/\?api=1&amp;query=/);
+  // Ensure B-column duplicated name, "地圖", or raw URL text is not leaked as extra cell text.
+  assert.equal((foodTarget.innerHTML.match(/Fumiya Nayabashi/g) || []).length, 3);
+  assert.doesNotMatch(foodTarget.innerHTML, />地圖</);
+  assert.doesNotMatch(foodTarget.innerHTML, />https:\/\/maps\.app\.goo\.gl\/plain-url-only</);
+
+  const backendLocations = plain(context.collectMapLocations_([], [], foodRows));
+  assert.equal(backendLocations.length, 3);
+  assert.equal(backendLocations.some((loc) => loc.url.includes('hint-ignored')), false);
+  assert.equal(backendLocations[0].url, 'https://maps.app.goo.gl/horaiken-direct');
+  assert.equal(backendLocations[2].url, 'https://maps.app.goo.gl/plain-url-only');
+
+  const frontendIndex = run('buildTripLocationIndex({ spotSheets: [], hotel: [], food: foodFixture })');
+  assert.equal(frontendIndex.has('餐廳名稱（必填）'), false);
+  assert.equal(frontendIndex.get('あつた蓬萊軒').url, 'https://maps.app.goo.gl/horaiken-direct');
+  assert.equal(frontendIndex.get('fumiya nayabashi').url, 'https://www.google.com/maps?q=35.168,136.891');
+  assert.equal(frontendIndex.get('純網址餐廳').url, 'https://maps.app.goo.gl/plain-url-only');
+
+  delete context.foodFixture;
+  delete context.document;
+}
+
+// Edit-mode RPCs (passcode, 5-column food writes with row-1 protection & raw URL) and renderer data-* hooks.
+{
+  assert.deepEqual(plain(context.verifyEditPasscode('1212')), { ok: true });
+  assert.throws(() => context.verifyEditPasscode('0000'), /不正確/);
+
+  const origSpreadsheetApp = context.SpreadsheetApp;
+  const origGetTripDetails = context.getTripDetails;
+  try {
+    const cells = new Map();
+    const clearedRanges = [];
+    const makeCell = (r, c) => {
+      const key = `${r}:${c}`;
+      return {
+        getDisplayValue: () => cells.get(key)?.text || '',
+        setRichTextValue: (richVal) => {
+          cells.set(key, { text: richVal.text, linkUrl: richVal.linkUrl, cleared: false });
+        },
+        setValue: (val) => {
+          cells.set(key, { text: String(val), linkUrl: '', cleared: false });
+        },
+        clearContent: () => {
+          cells.set(key, { text: '', linkUrl: '', cleared: true });
+        },
+      };
+    };
+
+    const mockSheet = {
+      getLastRow: () => 2,
+      getRange: (r, c, numRows, numCols) => {
+        if (numRows !== undefined && numCols !== undefined) {
+          if (r === 1 && c === 1 && numCols === 5) {
+            return {
+              getDisplayValues: () => [
+                ['店名', '地圖', '區域', '標籤', '備註'],
+                ['', '', '', '', ''],
+              ],
+            };
+          }
+          return {
+            clearContent: () => clearedRanges.push({ r, c, numRows, numCols }),
+          };
+        }
+        return makeCell(r, c);
+      },
+    };
+
+    context.SpreadsheetApp = {
+      openById: () => ({ getSheetByName: (name) => (name === 'food' ? mockSheet : null) }),
+      newRichTextValue: () => {
+        const state = { text: '', linkUrl: '' };
+        return {
+          setText(t) { state.text = t; return this; },
+          setLinkUrl(u) { state.linkUrl = u; return this; },
+          build() { return { ...state }; },
+        };
+      },
+    };
+    context.getTripDetails = () => ({ food: [], spotSheets: [], hotel: [], mapLocations: [] });
+
+    // appendFoodRow: writes >= row 2 across A..E and writes raw URL in B (never "地圖").
+    context.appendFoodRow({
+      passcode: '1212',
+      name: '矢場とん',
+      mapUrl: 'https://maps.app.goo.gl/yabaton',
+      area: '榮',
+      tag: '味噌豬排',
+      note: '地下街分店',
+    });
+    assert.deepEqual(cells.get('2:1'), { text: '矢場とん', linkUrl: '', cleared: false });
+    assert.deepEqual(cells.get('2:2'), { text: 'https://maps.app.goo.gl/yabaton', linkUrl: 'https://maps.app.goo.gl/yabaton', cleared: false });
+    assert.deepEqual(cells.get('2:3'), { text: '榮', linkUrl: '', cleared: false });
+    assert.deepEqual(cells.get('2:4'), { text: '味噌豬排', linkUrl: '', cleared: false });
+    assert.deepEqual(cells.get('2:5'), { text: '地下街分店', linkUrl: '', cleared: false });
+
+    // updateFoodRow: rejects row 1; preserves unchanged Smart Chip in B.
+    assert.throws(() => context.updateFoodRow({ passcode: '1212', row: 1, name: 'X' }), /第 1 列/);
+    cells.set('3:2', { text: 'Fumiya Nayabashi', linkUrl: '', chipPreserved: true });
+    context.updateFoodRow({
+      passcode: '1212',
+      row: 3,
+      name: 'Fumiya Nayabashi',
+      mapUrl: 'https://maps.app.goo.gl/chip-url',
+      originalMapUrl: 'https://maps.app.goo.gl/chip-url',
+      area: '名駅',
+      tag: '漢堡排',
+      note: '預約制',
+    });
+    assert.equal(cells.get('3:2').chipPreserved, true);
+    assert.equal(cells.get('3:3').text, '名駅');
+    assert.equal(cells.get('3:4').text, '漢堡排');
+    assert.equal(cells.get('3:5').text, '預約制');
+
+    // updateFoodRow: legacy "地圖" text in B is replaced by raw URL; clearing URL clears B.
+    cells.set('4:2', { text: '地圖', linkUrl: 'https://maps.app.goo.gl/old-url' });
+    context.updateFoodRow({
+      passcode: '1212',
+      row: 4,
+      name: '測試店',
+      mapUrl: 'https://maps.app.goo.gl/old-url',
+      originalMapUrl: 'https://maps.app.goo.gl/old-url',
+      area: '',
+      tag: '',
+      note: '',
+    });
+    assert.equal(cells.get('4:2').text, 'https://maps.app.goo.gl/old-url');
+    assert.equal(cells.get('4:2').linkUrl, 'https://maps.app.goo.gl/old-url');
+
+    context.updateFoodRow({
+      passcode: '1212',
+      row: 4,
+      name: '測試店',
+      mapUrl: '',
+      originalMapUrl: 'https://maps.app.goo.gl/old-url',
+      area: '',
+      tag: '',
+      note: '',
+    });
+    assert.equal(cells.get('4:2').cleared, true);
+
+    // deleteFoodRow: rejects row 1; clears 5 columns (A..E).
+    assert.throws(() => context.deleteFoodRow({ passcode: '1212', row: 1 }), /第 1 列/);
+    context.deleteFoodRow({ passcode: '1212', row: 3 });
+    assert.deepEqual(clearedRanges, [{ r: 3, c: 1, numRows: 1, numCols: 5 }]);
+  } finally {
+    context.SpreadsheetApp = origSpreadsheetApp;
+    context.getTripDetails = origGetTripDetails;
+  }
+
+  // Schedule & Spot renderers emit data-* edit attributes.
+  const editDayHtml = run('scheduleCard(rowsFixture, 1, 1, 8, trafficFixture)');
+  assert.match(editDayHtml, /data-traffic-row="1"/);
+  assert.match(editDayHtml, /data-edit-row="4" data-edit-col="2" data-edit-raw="馬籠宿"/);
+
+  context.spotEditGroup = plain(run("parseSpotGroups([chipRow], '名古屋')"))[0];
+  const editSpotHtml = run("spotGroupMarkup(spotEditGroup, '名古屋', 'Nagoya spot')");
+  assert.match(editSpotHtml, /data-spot-sheet="Nagoya spot"/);
+  assert.match(editSpotHtml, /data-spot-row="1"/);
+  delete context.spotEditGroup;
+}
+
 for (const name of fs.readdirSync(root).filter((name) => name.endsWith('.html'))) {
   for (const match of read(name).matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(match[1], { filename: name });
 }

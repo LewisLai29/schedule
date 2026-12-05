@@ -15,10 +15,19 @@ const BridgeHost = (() => {
       return typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
     }
 
-    const response = await fetch(url, {
-      method: 'GET',
-      redirect: 'follow',
-    });
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+      });
+    } catch (error) {
+      const msg = error && error.message ? error.message : String(error || '');
+      if (/failed to fetch|load failed|networkerror/i.test(msg)) {
+        throw new Error('無法連線至 GAS 伺服器（網路離線或 CORS 攔截）。若剛更新 Code.gs，請至 Apps Script 完成寫入權限授權、重新部署新版本並確認存取權限為「所有人」。');
+      }
+      throw error;
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} 請求失敗`);
     }
@@ -182,6 +191,14 @@ const BridgeHost = (() => {
     return JSON.stringify(result);
   }
 
+  function isWriteRpc(fnName) {
+    return /^(update|append|delete)/i.test(String(fnName || ''));
+  }
+
+  function isBypassCacheRpc(fnName) {
+    return fnName === 'verifyEditPasscode' || isWriteRpc(fnName);
+  }
+
   async function handleRpcCall(data, sourceWindow) {
     if (!activeState || data.channelId !== activeState.channelId) return;
     const reply = (payload) => {
@@ -210,6 +227,16 @@ const BridgeHost = (() => {
         const bundle = DEMO_BUNDLES[trip.demoKey];
         const result = bundle?.rpcData?.[data.fn] ?? null;
         reply({ ok: true, result });
+        return;
+      }
+
+      if (isBypassCacheRpc(data.fn)) {
+        const payload = await callGasRpc(trip.url, trip.token, data.fn, data.args);
+        if (!activeState || activeState.channelId !== data.channelId) return;
+        if (isWriteRpc(data.fn) && typeof ShellCache.clearTripRpc === 'function') {
+          await ShellCache.clearTripRpc(trip.id);
+        }
+        reply({ ok: true, result: payload.result });
         return;
       }
 
